@@ -1,10 +1,7 @@
 package com.example.ui.screens
 
-import android.app.DatePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,8 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.MoneyOff
 import androidx.compose.material.icons.filled.Payments
@@ -41,30 +36,32 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.analytics.DailySummary
+import com.example.analytics.MonthlySummary
 import com.example.analytics.SalesAnalyticsReport
+import com.example.analytics.WeeklySummary
 import com.example.ui.TimeFilter
 import com.example.ui.components.MarginHealthMeter
+import com.example.ui.components.MonthlyTotalsCard
+import com.example.ui.components.PeriodFilterBar
 import com.example.ui.components.ProfitGoalSimulator
 import com.example.ui.components.RevenueProfitBarChart
+import com.example.ui.components.StaggeredReveal
 import com.example.ui.components.StatCard
 import com.example.ui.components.TimeOfDayBreakdownCard
 import com.example.ui.components.TopProductsList
-import com.example.ui.components.bounceClick
+import com.example.ui.components.WeeklyTotalsCard
 import com.example.ui.components.formatMoney
 import com.example.ui.components.formatNumber
-import com.example.ui.components.performHapticTap
 import com.example.ui.theme.AccentViolet
 import com.example.ui.theme.BorderHairline
 import com.example.ui.theme.BrandDark
@@ -76,57 +73,31 @@ import com.example.ui.theme.ProfitEmerald
 import com.example.ui.theme.ProfitEmeraldBg
 import com.example.ui.theme.ProfitEmeraldBorder
 import com.example.ui.theme.RevenueSapphire
-import com.example.ui.theme.SurfaceSubtle
 import com.example.ui.theme.SurfaceWhite
 import com.example.ui.theme.TabularNumberStyle
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun AnalyticsScreen(
     report: SalesAnalyticsReport,
+    allTimeWeeklyTotals: List<WeeklySummary>,
+    allTimeMonthlyTotals: List<MonthlySummary>,
     timeFilter: TimeFilter,
-    selectedSpecificDateMillis: Long?,
+    selectedAnchorMillis: Long,
+    periodLabel: String,
     currencySymbol: String,
     dailyTargetProfit: Double = 100.0,
     hapticsEnabled: Boolean = true,
     onTimeFilterChange: (TimeFilter) -> Unit,
-    onSelectSpecificDate: (Long?) -> Unit,
+    onSelectSpecificDay: (Long) -> Unit,
+    onSelectSpecificWeek: (Long) -> Unit,
+    onSelectSpecificMonth: (year: Int, month: Int) -> Unit,
+    onStepPeriod: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val scrollState = rememberScrollState()
-    val sdfDateOnly = remember { SimpleDateFormat("MMM dd, yyyy", Locale.US) }
-
-    fun openDatePicker() {
-        val cal = Calendar.getInstance()
-        if (selectedSpecificDateMillis != null) {
-            cal.timeInMillis = selectedSpecificDateMillis
-        }
-        DatePickerDialog(
-            context,
-            { _, year, month, dayOfMonth ->
-                val picked = Calendar.getInstance().apply {
-                    set(Calendar.YEAR, year)
-                    set(Calendar.MONTH, month)
-                    set(Calendar.DAY_OF_MONTH, dayOfMonth)
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
-                onSelectSpecificDate(picked.timeInMillis)
-            },
-            cal.get(Calendar.YEAR),
-            cal.get(Calendar.MONTH),
-            cal.get(Calendar.DAY_OF_MONTH)
-        ).show()
-    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isWide = maxWidth >= 700.dp
@@ -140,103 +111,23 @@ fun AnalyticsScreen(
                 .padding(horizontal = if (isWide) 20.dp else 16.dp, vertical = 12.dp)
         ) {
             Column(modifier = Modifier.widthIn(max = 1100.dp).fillMaxWidth()) {
-                // 1. Time Filter & Specific Date Picker Bar
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (selectedSpecificDateMillis != null) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(BrandDark)
-                                    .clickable { onSelectSpecificDate(null) }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = sdfDateOnly.format(Date(selectedSpecificDateMillis)),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = SurfaceWhite
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Icon(
-                                        imageVector = Icons.Default.Clear,
-                                        contentDescription = "Clear Specific Date",
-                                        tint = SurfaceWhite,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
-                        }
+                // 1. Unified Day / Week / Month Period Selector & Stepper
+                PeriodFilterBar(
+                    timeFilter = timeFilter,
+                    selectedAnchorMillis = selectedAnchorMillis,
+                    periodLabel = periodLabel,
+                    hapticsEnabled = hapticsEnabled,
+                    onTimeFilterChange = onTimeFilterChange,
+                    onSelectSpecificDay = onSelectSpecificDay,
+                    onSelectSpecificWeek = onSelectSpecificWeek,
+                    onSelectSpecificMonth = onSelectSpecificMonth,
+                    onStepPeriod = onStepPeriod,
+                    modifier = Modifier.testTag("analytics_period_bar")
+                )
 
-                        TimeFilter.entries.forEach { filter ->
-                            val isSelected = selectedSpecificDateMillis == null && timeFilter == filter
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (isSelected) BrandDark else SurfaceWhite)
-                                    .border(
-                                        1.dp,
-                                        if (isSelected) BrandDark else BorderHairline,
-                                        RoundedCornerShape(12.dp)
-                                    )
-                                    .bounceClick {
-                                        performHapticTap(context, hapticsEnabled)
-                                        onSelectSpecificDate(null)
-                                        onTimeFilterChange(filter)
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = filter.label,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) SurfaceWhite else TextPrimary
-                                )
-                            }
-                        }
-                    }
+                Spacer(modifier = Modifier.height(14.dp))
 
-                    // Calendar Picker Button for specific date analytics
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (selectedSpecificDateMillis != null) RevenueSapphire else SurfaceWhite)
-                            .border(
-                                1.dp,
-                                if (selectedSpecificDateMillis != null) RevenueSapphire else BorderHairline,
-                                RoundedCornerShape(12.dp)
-                            )
-                            .bounceClick {
-                                performHapticTap(context, hapticsEnabled)
-                                openDatePicker()
-                            }
-                            .testTag("analytics_date_picker"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CalendarToday,
-                            contentDescription = "Pick Analytics Date",
-                            tint = if (selectedSpecificDateMillis != null) SurfaceWhite else TextPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // 2. Primary KPI Cards (4-column on tablets, 2x2 on phones)
+                // 2. Primary KPI Cards (showing exact totals for selected Day/Week/Month/Range)
                 val revCard: @Composable (Modifier) -> Unit = { cardMod ->
                     StatCard(
                         title = "Revenue",
@@ -278,118 +169,168 @@ fun AnalyticsScreen(
                     )
                 }
 
-                if (isWide) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        revCard(Modifier.weight(1f))
-                        profitCard(Modifier.weight(1f))
-                        costCard(Modifier.weight(1f))
-                        markupCard(Modifier.weight(1f))
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        revCard(Modifier.weight(1f))
-                        profitCard(Modifier.weight(1f))
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        costCard(Modifier.weight(1f))
-                        markupCard(Modifier.weight(1f))
+                StaggeredReveal(delayMillis = 0) {
+                    Column {
+                        if (isWide) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                revCard(Modifier.weight(1f))
+                                profitCard(Modifier.weight(1f))
+                                costCard(Modifier.weight(1f))
+                                markupCard(Modifier.weight(1f))
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                revCard(Modifier.weight(1f))
+                                profitCard(Modifier.weight(1f))
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                costCard(Modifier.weight(1f))
+                                markupCard(Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // 3. Efficiency Strip
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = SurfaceWhite,
-                    shadowElevation = 2.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, BorderHairline, RoundedCornerShape(18.dp))
-                ) {
-                    if (isNarrow) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(modifier = Modifier.fillMaxWidth()) {
-                                EfficiencyStat("AVG TICKET", formatMoney(report.averageTicketSize, currencySymbol), TextPrimary, Modifier.weight(1f))
-                                EfficiencyStat("AVG PROFIT / SALE", formatMoney(report.averageProfitPerSale, currencySymbol, showPlus = true), if (report.averageProfitPerSale >= 0) ProfitEmerald else LossRose, Modifier.weight(1f), Alignment.End)
+                StaggeredReveal(delayMillis = 50) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = SurfaceWhite,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, BorderHairline, RoundedCornerShape(18.dp))
+                    ) {
+                        if (isNarrow) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    EfficiencyStat("AVG TICKET", formatMoney(report.averageTicketSize, currencySymbol), TextPrimary, Modifier.weight(1f))
+                                    EfficiencyStat("AVG PROFIT / SALE", formatMoney(report.averageProfitPerSale, currencySymbol, showPlus = true), if (report.averageProfitPerSale >= 0) ProfitEmerald else LossRose, Modifier.weight(1f), Alignment.End)
+                                }
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    EfficiencyStat("TRANSACTIONS", "${report.transactionCount}", TextPrimary, Modifier.weight(1f))
+                                    EfficiencyStat("UNITS SOLD", "${report.salesCount}", RevenueSapphire, Modifier.weight(1f), Alignment.End)
+                                }
                             }
-                            Row(modifier = Modifier.fillMaxWidth()) {
-                                EfficiencyStat("TRANSACTIONS", "${report.transactionCount}", TextPrimary, Modifier.weight(1f))
-                                EfficiencyStat("UNITS SOLD", "${report.salesCount}", RevenueSapphire, Modifier.weight(1f), Alignment.End)
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                EfficiencyStat("AVG TICKET", formatMoney(report.averageTicketSize, currencySymbol), TextPrimary, Modifier.weight(1f))
+                                EfficiencyStat("AVG PROFIT", formatMoney(report.averageProfitPerSale, currencySymbol, showPlus = true), if (report.averageProfitPerSale >= 0) ProfitEmerald else LossRose, Modifier.weight(1f), Alignment.CenterHorizontally)
+                                EfficiencyStat("UNITS / SALES", "${report.salesCount} / ${report.transactionCount}", RevenueSapphire, Modifier.weight(0.9f), Alignment.End)
                             }
                         }
-                    } else {
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // 4. Charts & Margin Health Breakdown
+                StaggeredReveal(delayMillis = 90) {
+                    if (isWide) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .height(IntrinsicSize.Min),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            EfficiencyStat("AVG TICKET", formatMoney(report.averageTicketSize, currencySymbol), TextPrimary, Modifier.weight(1f))
-                            EfficiencyStat("AVG PROFIT", formatMoney(report.averageProfitPerSale, currencySymbol, showPlus = true), if (report.averageProfitPerSale >= 0) ProfitEmerald else LossRose, Modifier.weight(1f), Alignment.CenterHorizontally)
-                            EfficiencyStat("UNITS / SALES", "${report.salesCount} / ${report.transactionCount}", RevenueSapphire, Modifier.weight(0.9f), Alignment.End)
+                            RevenueProfitBarChart(
+                                dailyData = report.dailyTrend,
+                                currencySymbol = currencySymbol,
+                                modifier = Modifier
+                                    .weight(1.25f)
+                                    .fillMaxHeight()
+                                    .testTag("analytics_trend_chart")
+                            )
+                            MarginHealthMeter(
+                                health = report.marginHealth,
+                                totalSales = report.transactionCount,
+                                modifier = Modifier
+                                    .weight(0.85f)
+                                    .fillMaxHeight()
+                                    .testTag("margin_health_meter")
+                            )
+                        }
+                    } else {
+                        Column {
+                            RevenueProfitBarChart(
+                                dailyData = report.dailyTrend,
+                                currencySymbol = currencySymbol,
+                                modifier = Modifier.testTag("analytics_trend_chart")
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            MarginHealthMeter(
+                                health = report.marginHealth,
+                                totalSales = report.transactionCount,
+                                modifier = Modifier.testTag("margin_health_meter")
+                            )
                         }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // 4. Charts & Health Breakdown (2-column on wide screens)
-                if (isWide) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        RevenueProfitBarChart(
-                            dailyData = report.dailyTrend,
+                // 5. Weekly & Monthly Totals Directory (tap any week or month to inspect!)
+                if (allTimeWeeklyTotals.isNotEmpty() || allTimeMonthlyTotals.isNotEmpty()) {
+                    if (isWide) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            WeeklyTotalsCard(
+                                weeks = allTimeWeeklyTotals,
+                                currencySymbol = currencySymbol,
+                                onSelectWeek = onSelectSpecificWeek,
+                                modifier = Modifier.weight(1f).fillMaxHeight().testTag("weekly_totals_card")
+                            )
+                            MonthlyTotalsCard(
+                                months = allTimeMonthlyTotals,
+                                currencySymbol = currencySymbol,
+                                onSelectMonth = onSelectSpecificMonth,
+                                modifier = Modifier.weight(1f).fillMaxHeight().testTag("monthly_totals_card")
+                            )
+                        }
+                    } else {
+                        WeeklyTotalsCard(
+                            weeks = allTimeWeeklyTotals,
                             currencySymbol = currencySymbol,
-                            modifier = Modifier
-                                .weight(1.25f)
-                                .fillMaxHeight()
-                                .testTag("analytics_trend_chart")
+                            onSelectWeek = onSelectSpecificWeek,
+                            modifier = Modifier.testTag("weekly_totals_card")
                         )
-                        MarginHealthMeter(
-                            health = report.marginHealth,
-                            totalSales = report.transactionCount,
-                            modifier = Modifier
-                                .weight(0.85f)
-                                .fillMaxHeight()
-                                .testTag("margin_health_meter")
+                        Spacer(modifier = Modifier.height(14.dp))
+                        MonthlyTotalsCard(
+                            months = allTimeMonthlyTotals,
+                            currencySymbol = currencySymbol,
+                            onSelectMonth = onSelectSpecificMonth,
+                            modifier = Modifier.testTag("monthly_totals_card")
                         )
                     }
-                } else {
-                    RevenueProfitBarChart(
-                        dailyData = report.dailyTrend,
-                        currencySymbol = currencySymbol,
-                        modifier = Modifier.testTag("analytics_trend_chart")
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    MarginHealthMeter(
-                        health = report.marginHealth,
-                        totalSales = report.transactionCount,
-                        modifier = Modifier.testTag("margin_health_meter")
-                    )
+                    Spacer(modifier = Modifier.height(16.dp))
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // 5. Time-of-Day Peak Hours + Target Profit Simulator
+                // 6. Time-of-Day Peak Hours + Target Profit Simulator
                 if (isWide) {
                     Row(
                         modifier = Modifier
@@ -428,7 +369,7 @@ fun AnalyticsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // 6. Top Profitable & Top Revenue Products
+                // 7. Top Profitable & Top Revenue Products
                 if (isWide) {
                     Row(
                         modifier = Modifier
@@ -465,7 +406,7 @@ fun AnalyticsScreen(
                     )
                 }
 
-                // 7. Day-by-Day Performance Ledger
+                // 8. Day-by-Day Performance Ledger
                 if (report.dailyTrend.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(16.dp))
                     DailyPerformanceBreakdownCard(
@@ -474,7 +415,7 @@ fun AnalyticsScreen(
                     )
                 }
 
-                // 8. Best & Lowest Sale Highlights
+                // 9. Best & Lowest Sale Highlights
                 if (report.highestProfitSale != null) {
                     Spacer(modifier = Modifier.height(16.dp))
                     val best = report.highestProfitSale
@@ -508,18 +449,18 @@ fun AnalyticsScreen(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.Top
                             ) {
                                 Text(
                                     text = best.title,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = TextSecondary,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = "${formatMoney(best.profit, currencySymbol, showPlus = true)} (${formatNumber(best.marginPercent, 1)}%)",
                                     fontSize = 14.sp,
@@ -553,17 +494,17 @@ fun AnalyticsScreen(
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalAlignment = Alignment.Top
                                 ) {
                                     Text(
                                         text = worst.title,
                                         fontSize = 13.sp,
                                         color = TextSecondary,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Spacer(modifier = Modifier.width(10.dp))
                                     Text(
                                         text = "${formatMoney(worst.profit, currencySymbol, showPlus = true)} (${formatNumber(worst.marginPercent, 1)}%)",
                                         fontSize = 13.sp,
@@ -579,7 +520,7 @@ fun AnalyticsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // 9. Financial Insights Card
+                // 10. Financial Insights Card
                 FinancialInsightsCard(report = report, currencySymbol = currencySymbol)
 
                 Spacer(modifier = Modifier.height(24.dp))
@@ -658,7 +599,7 @@ private fun DailyPerformanceBreakdownCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            dailyTrend.take(10).forEachIndexed { idx, day ->
+            dailyTrend.take(15).forEachIndexed { idx, day ->
                 val isPos = day.netProfit >= 0
                 Row(
                     modifier = Modifier
@@ -696,7 +637,7 @@ private fun DailyPerformanceBreakdownCard(
                         )
                     }
                 }
-                if (idx < dailyTrend.take(10).lastIndex) {
+                if (idx < dailyTrend.take(15).lastIndex) {
                     HorizontalDivider(color = BorderHairline)
                 }
             }

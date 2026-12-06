@@ -25,6 +25,39 @@ data class DailySummary(
     val salesCount: Int
 )
 
+data class WeeklySummary(
+    val weekLabel: String,
+    val weekStartMillis: Long,
+    val weekEndMillis: Long,
+    val totalRevenue: Double,
+    val totalCost: Double,
+    val netProfit: Double,
+    val marginPercent: Double,
+    val salesCount: Int,
+    val unitsSold: Int
+)
+
+data class MonthlySummary(
+    val monthLabel: String,
+    val year: Int,
+    val month: Int, // Calendar.JANUARY .. Calendar.DECEMBER (0..11)
+    val totalRevenue: Double,
+    val totalCost: Double,
+    val netProfit: Double,
+    val marginPercent: Double,
+    val salesCount: Int,
+    val unitsSold: Int
+)
+
+data class PeriodQuickTotal(
+    val revenue: Double = 0.0,
+    val cost: Double = 0.0,
+    val profit: Double = 0.0,
+    val marginPercent: Double = 0.0,
+    val unitsSold: Int = 0,
+    val transactionCount: Int = 0
+)
+
 data class TimeOfDayStat(
     val periodLabel: String,
     val revenue: Double,
@@ -52,6 +85,8 @@ data class SalesAnalyticsReport(
     val topProfitableProducts: List<ProductStat>,
     val topRevenueProducts: List<ProductStat>,
     val dailyTrend: List<DailySummary>,
+    val weeklyBreakdown: List<WeeklySummary>,
+    val monthlyBreakdown: List<MonthlySummary>,
     val timeOfDayStats: List<TimeOfDayStat>,
     val marginHealth: MarginHealthBreakdown,
     val highestProfitSale: SaleEntity?,
@@ -75,6 +110,8 @@ object AnalyticsEngine {
                 topProfitableProducts = emptyList(),
                 topRevenueProducts = emptyList(),
                 dailyTrend = emptyList(),
+                weeklyBreakdown = emptyList(),
+                monthlyBreakdown = emptyList(),
                 timeOfDayStats = emptyList(),
                 marginHealth = MarginHealthBreakdown(0, 0, 0, 0),
                 highestProfitSale = null,
@@ -109,7 +146,7 @@ object AnalyticsEngine {
         // Product stats
         val grouped = sales.groupBy { it.title.trim().lowercase(Locale.ROOT) }
         val productStats = grouped.map { (_, items) ->
-            val title = items.first().title
+            val title = items.first().title.trim().ifBlank { "Item" }
             val units = items.sumOf { it.quantity }
             val rev = items.sumOf { it.price * it.quantity }
             val cost = items.sumOf { it.cost * it.quantity }
@@ -130,16 +167,7 @@ object AnalyticsEngine {
 
         // Daily trend
         val sdf = SimpleDateFormat("MMM dd", Locale.US)
-        val dayGrouped = sales.groupBy { s ->
-            val cal = Calendar.getInstance().apply {
-                timeInMillis = s.timestamp
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }
-            cal.timeInMillis
-        }
+        val dayGrouped = sales.groupBy { s -> startOfDay(s.timestamp) }
 
         val dailyTrend = dayGrouped.map { (dayMillis, daySales) ->
             val dRev = daySales.sumOf { it.price * it.quantity }
@@ -156,6 +184,53 @@ object AnalyticsEngine {
                 salesCount = daySales.size
             )
         }.sortedBy { it.dateTimestamp }
+
+        // Weekly breakdown (Monday -> Sunday)
+        val weekGrouped = sales.groupBy { s -> startOfWeek(s.timestamp) }
+        val weeklyBreakdown = weekGrouped.map { (weekStart, weekSales) ->
+            val weekEnd = endOfWeek(weekStart)
+            val wRev = weekSales.sumOf { it.price * it.quantity }
+            val wCost = weekSales.sumOf { it.cost * it.quantity }
+            val wProf = wRev - wCost
+            val wMargin = if (wRev > 0) (wProf / wRev) * 100.0 else 0.0
+            WeeklySummary(
+                weekLabel = formatWeekRangeShort(weekStart, weekEnd),
+                weekStartMillis = weekStart,
+                weekEndMillis = weekEnd,
+                totalRevenue = wRev,
+                totalCost = wCost,
+                netProfit = wProf,
+                marginPercent = wMargin,
+                salesCount = weekSales.size,
+                unitsSold = weekSales.sumOf { it.quantity }
+            )
+        }.sortedByDescending { it.weekStartMillis }
+
+        // Monthly breakdown
+        val monthFormat = SimpleDateFormat("MMMM yyyy", Locale.US)
+        val monthGrouped = sales.groupBy { s ->
+            val cal = Calendar.getInstance().apply { timeInMillis = s.timestamp }
+            cal.get(Calendar.YEAR) to cal.get(Calendar.MONTH)
+        }
+        val monthlyBreakdown = monthGrouped.map { (yearMonth, monthSales) ->
+            val (year, month) = yearMonth
+            val monthStart = startOfMonth(year, month)
+            val mRev = monthSales.sumOf { it.price * it.quantity }
+            val mCost = monthSales.sumOf { it.cost * it.quantity }
+            val mProf = mRev - mCost
+            val mMargin = if (mRev > 0) (mProf / mRev) * 100.0 else 0.0
+            MonthlySummary(
+                monthLabel = monthFormat.format(Date(monthStart)),
+                year = year,
+                month = month,
+                totalRevenue = mRev,
+                totalCost = mCost,
+                netProfit = mProf,
+                marginPercent = mMargin,
+                salesCount = monthSales.size,
+                unitsSold = monthSales.sumOf { it.quantity }
+            )
+        }.sortedWith(compareByDescending<MonthlySummary> { it.year }.thenByDescending { it.month })
 
         // Time of day breakdown (Morning, Afternoon, Evening, Night)
         val buckets = linkedMapOf(
@@ -201,6 +276,8 @@ object AnalyticsEngine {
             topProfitableProducts = topProfitable,
             topRevenueProducts = topRevenue,
             dailyTrend = dailyTrend,
+            weeklyBreakdown = weeklyBreakdown,
+            monthlyBreakdown = monthlyBreakdown,
             timeOfDayStats = timeOfDayStats,
             marginHealth = MarginHealthBreakdown(high, mod, low, loss),
             highestProfitSale = highestSale,
@@ -208,26 +285,143 @@ object AnalyticsEngine {
         )
     }
 
+    fun summarizePeriod(sales: List<SaleEntity>): PeriodQuickTotal {
+        if (sales.isEmpty()) return PeriodQuickTotal()
+        val rev = sales.sumOf { it.price * it.quantity }
+        val cost = sales.sumOf { it.cost * it.quantity }
+        val prof = rev - cost
+        val margin = if (rev > 0) (prof / rev) * 100.0 else 0.0
+        return PeriodQuickTotal(
+            revenue = rev,
+            cost = cost,
+            profit = prof,
+            marginPercent = margin,
+            unitsSold = sales.sumOf { it.quantity },
+            transactionCount = sales.size
+        )
+    }
+
+    fun startOfDay(timestamp: Long): Long {
+        return Calendar.getInstance().apply {
+            timeInMillis = timestamp
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    fun endOfDay(timestamp: Long): Long {
+        return Calendar.getInstance().apply {
+            timeInMillis = timestamp
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }.timeInMillis
+    }
+
+    fun startOfWeek(timestamp: Long): Long {
+        val cal = Calendar.getInstance().apply {
+            firstDayOfWeek = Calendar.MONDAY
+            timeInMillis = timestamp
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val dow = cal.get(Calendar.DAY_OF_WEEK)
+        val daysFromMonday = (dow - Calendar.MONDAY + 7) % 7
+        cal.add(Calendar.DAY_OF_YEAR, -daysFromMonday)
+        return cal.timeInMillis
+    }
+
+    fun endOfWeek(weekStartMillis: Long): Long {
+        return Calendar.getInstance().apply {
+            timeInMillis = startOfWeek(weekStartMillis)
+            add(Calendar.DAY_OF_YEAR, 6)
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }.timeInMillis
+    }
+
+    fun startOfMonth(year: Int, month: Int): Long {
+        return Calendar.getInstance().apply {
+            set(Calendar.YEAR, year)
+            set(Calendar.MONTH, month)
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    fun endOfMonth(year: Int, month: Int): Long {
+        return Calendar.getInstance().apply {
+            set(Calendar.YEAR, year)
+            set(Calendar.MONTH, month)
+            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }.timeInMillis
+    }
+
+    fun formatWeekRangeShort(weekStartMillis: Long, weekEndMillis: Long): String {
+        val startCal = Calendar.getInstance().apply { timeInMillis = weekStartMillis }
+        val endCal = Calendar.getInstance().apply { timeInMillis = weekEndMillis }
+        val sdfMonthDay = SimpleDateFormat("MMM d", Locale.US)
+        val sdfDayYear = SimpleDateFormat("d, yyyy", Locale.US)
+        val sdfMonthDayYear = SimpleDateFormat("MMM d, yyyy", Locale.US)
+        return if (startCal.get(Calendar.YEAR) == endCal.get(Calendar.YEAR) &&
+            startCal.get(Calendar.MONTH) == endCal.get(Calendar.MONTH)
+        ) {
+            "${sdfMonthDay.format(Date(weekStartMillis))} – ${sdfDayYear.format(Date(weekEndMillis))}"
+        } else if (startCal.get(Calendar.YEAR) == endCal.get(Calendar.YEAR)) {
+            "${sdfMonthDay.format(Date(weekStartMillis))} – ${sdfMonthDayYear.format(Date(weekEndMillis))}"
+        } else {
+            "${sdfMonthDayYear.format(Date(weekStartMillis))} – ${sdfMonthDayYear.format(Date(weekEndMillis))}"
+        }
+    }
+
+    fun isSameDay(timestamp: Long, anchorMillis: Long): Boolean {
+        val a = Calendar.getInstance().apply { timeInMillis = anchorMillis }
+        val t = Calendar.getInstance().apply { timeInMillis = timestamp }
+        return a.get(Calendar.YEAR) == t.get(Calendar.YEAR) &&
+            a.get(Calendar.DAY_OF_YEAR) == t.get(Calendar.DAY_OF_YEAR)
+    }
+
+    fun isSameWeek(timestamp: Long, anchorMillis: Long): Boolean {
+        val start = startOfWeek(anchorMillis)
+        val end = endOfWeek(start)
+        return timestamp in start..end
+    }
+
+    fun isSameMonth(timestamp: Long, year: Int, month: Int): Boolean {
+        val t = Calendar.getInstance().apply { timeInMillis = timestamp }
+        return t.get(Calendar.YEAR) == year && t.get(Calendar.MONTH) == month
+    }
+
     fun isToday(timestamp: Long): Boolean {
-        val now = Calendar.getInstance()
-        val target = Calendar.getInstance().apply { timeInMillis = timestamp }
-        return now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
-                now.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)
+        return isSameDay(timestamp, System.currentTimeMillis())
     }
 
     fun isYesterday(timestamp: Long): Boolean {
-        val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
-        val target = Calendar.getInstance().apply { timeInMillis = timestamp }
-        return yesterday.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
-                yesterday.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)
+        val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }.timeInMillis
+        return isSameDay(timestamp, yesterday)
     }
 
     fun isInLastDays(timestamp: Long, days: Int): Boolean {
         val limit = Calendar.getInstance().apply {
-            add(Calendar.DAY_OF_YEAR, -days)
+            add(Calendar.DAY_OF_YEAR, -(days - 1).coerceAtLeast(0))
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
         }.timeInMillis
         return timestamp >= limit
     }

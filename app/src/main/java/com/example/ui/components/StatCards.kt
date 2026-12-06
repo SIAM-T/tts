@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,9 +40,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.analytics.PeriodQuickTotal
 import com.example.ui.TodaySummary
 import com.example.ui.theme.BorderHairline
-import com.example.ui.theme.LossRose
 import com.example.ui.theme.ProfitEmerald
 import com.example.ui.theme.SurfaceWhite
 import com.example.ui.theme.TabularNumberStyle
@@ -140,6 +141,10 @@ fun DailyEarningsSummaryHeader(
     currencySymbol: String,
     storeName: String = "My Store",
     dailyTargetProfit: Double = 100.0,
+    thisWeekTotal: PeriodQuickTotal? = null,
+    thisMonthTotal: PeriodQuickTotal? = null,
+    onThisWeekClick: (() -> Unit)? = null,
+    onThisMonthClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val cal = Calendar.getInstance()
@@ -175,50 +180,57 @@ fun DailyEarningsSummaryHeader(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            Color(0xFF0B192C),
-                            Color(0xFF173252),
-                            Color(0xFF112A46)
+                            Color(0xFF0A192F),
+                            Color(0xFF152E4D),
+                            Color(0xFF0F2540)
                         )
                     )
                 )
+                .subtleGlassSheen(maxAlpha = 0.06f)
                 .border(1.dp, Color(0xFF2B4666), RoundedCornerShape(24.dp))
                 .padding(18.dp)
         ) {
             Column {
-                // Top Row: Store Greeting & Live Count
+                // Top Row: Clean Store Name & Greeting on full width + Live status badge
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Top
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(if (goalAchieved) Color(0xFFFBBF24) else ProfitEmerald)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AnimatedPulseDot(
+                                color = if (goalAchieved) Color(0xFFFBBF24) else ProfitEmerald,
+                                size = 7.dp
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = greeting.uppercase(Locale.US),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp,
+                                color = Color(0xFF94A3B8)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "$greeting • $storeName",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFCBD5E1),
-                            maxLines = 1,
+                            text = storeName,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
 
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color.White.copy(alpha = 0.09f))
-                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                            .background(Color.White.copy(alpha = 0.10f))
+                            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
                     ) {
                         Text(
                             text = "${summary.count} units • ${summary.transactionCount} sales",
@@ -232,7 +244,7 @@ fun DailyEarningsSummaryHeader(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Main Profit Readout + Goal Ring (weight(1f) prevents text overlapping ring on narrow phones)
+                // Main Profit Readout + Goal Ring
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -279,7 +291,6 @@ fun DailyEarningsSummaryHeader(
 
                     Spacer(modifier = Modifier.width(12.dp))
 
-                    // Daily Profit Goal Progress Ring
                     val ringColor = if (goalAchieved) Color(0xFFFBBF24) else Color(0xFF10B981)
                     Box(
                         modifier = Modifier.size(64.dp),
@@ -318,7 +329,111 @@ fun DailyEarningsSummaryHeader(
                         }
                     }
                 }
+
+                // Quick This Week & This Month Pulse Strip
+                if (thisWeekTotal != null && thisMonthTotal != null) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val stackVertically = maxWidth < 290.dp
+                        if (stackVertically) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                QuickPeriodMiniCard(
+                                    label = "THIS WEEK",
+                                    total = thisWeekTotal,
+                                    currencySymbol = currencySymbol,
+                                    onClick = onThisWeekClick,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                QuickPeriodMiniCard(
+                                    label = "THIS MONTH",
+                                    total = thisMonthTotal,
+                                    currencySymbol = currencySymbol,
+                                    onClick = onThisMonthClick,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                QuickPeriodMiniCard(
+                                    label = "THIS WEEK",
+                                    total = thisWeekTotal,
+                                    currencySymbol = currencySymbol,
+                                    onClick = onThisWeekClick,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                QuickPeriodMiniCard(
+                                    label = "THIS MONTH",
+                                    total = thisMonthTotal,
+                                    currencySymbol = currencySymbol,
+                                    onClick = onThisMonthClick,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun QuickPeriodMiniCard(
+    label: String,
+    total: PeriodQuickTotal,
+    currencySymbol: String,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    val baseModifier = modifier
+        .clip(RoundedCornerShape(14.dp))
+        .background(Color.White.copy(alpha = 0.08f))
+        .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+        .let { m ->
+            if (onClick != null) m.bounceClick(onClick = onClick) else m
+        }
+        .padding(horizontal = 11.dp, vertical = 8.dp)
+
+    Column(modifier = baseModifier) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.6.sp,
+                color = Color(0xFF94A3B8)
+            )
+            Text(
+                text = "${total.transactionCount} sales",
+                fontSize = 9.sp,
+                color = Color(0xFFCBD5E1),
+                style = TabularNumberStyle
+            )
+        }
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = formatMoney(total.profit, currencySymbol, showPlus = true),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = if (total.profit >= 0) Color(0xFF34D399) else Color(0xFFFB7185),
+            style = TabularNumberStyle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = "Rev ${formatMoney(total.revenue, currencySymbol)}",
+            fontSize = 10.sp,
+            color = Color(0xFFE2E8F0),
+            style = TabularNumberStyle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

@@ -180,7 +180,7 @@ fun SettingsScreen(
                                 text = storeName,
                                 fontSize = 12.sp,
                                 color = TextSecondary,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }

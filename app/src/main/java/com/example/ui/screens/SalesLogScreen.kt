@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.app.DatePickerDialog
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,15 +24,16 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -67,6 +67,7 @@ import com.example.model.SaleEntity
 import com.example.ui.MarginFilterTier
 import com.example.ui.SortOrder
 import com.example.ui.TimeFilter
+import com.example.ui.components.PeriodFilterBar
 import com.example.ui.components.bounceClick
 import com.example.ui.components.formatMoney
 import com.example.ui.components.formatNumber
@@ -79,6 +80,7 @@ import com.example.ui.theme.LossRoseBg
 import com.example.ui.theme.ProfitEmerald
 import com.example.ui.theme.ProfitEmeraldBg
 import com.example.ui.theme.RevenueSapphire
+import com.example.ui.theme.RevenueSapphireBg
 import com.example.ui.theme.SurfaceSubtle
 import com.example.ui.theme.SurfaceWhite
 import com.example.ui.theme.TabularNumberStyle
@@ -86,7 +88,6 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -97,14 +98,18 @@ fun SalesLogScreen(
     marginFilter: MarginFilterTier,
     sortOrder: SortOrder = SortOrder.NEWEST,
     searchQuery: String,
-    selectedSpecificDateMillis: Long?,
+    selectedAnchorMillis: Long,
+    periodLabel: String,
     currencySymbol: String,
     hapticsEnabled: Boolean = true,
     onTimeFilterChange: (TimeFilter) -> Unit,
     onMarginFilterChange: (MarginFilterTier) -> Unit,
     onSortOrderChange: (SortOrder) -> Unit = {},
     onSearchQueryChange: (String) -> Unit,
-    onSelectSpecificDate: (Long?) -> Unit,
+    onSelectSpecificDay: (Long) -> Unit,
+    onSelectSpecificWeek: (Long) -> Unit,
+    onSelectSpecificMonth: (year: Int, month: Int) -> Unit,
+    onStepPeriod: (Int) -> Unit,
     onDuplicateSale: (SaleEntity) -> Unit = {},
     onUpdateSale: (SaleEntity) -> Unit,
     onDeleteSale: (SaleEntity) -> Unit,
@@ -115,38 +120,12 @@ fun SalesLogScreen(
     var saleToDelete by remember { mutableStateOf<SaleEntity?>(null) }
     var showSortMenu by remember { mutableStateOf(false) }
 
-    val sdfDateOnly = remember { SimpleDateFormat("MMM dd, yyyy", Locale.US) }
     val sdfDateTime = remember { SimpleDateFormat("MMM dd, yyyy • hh:mm a", Locale.US) }
 
     val totalRevenue = sales.sumOf { it.price * it.quantity }
     val totalCost = sales.sumOf { it.cost * it.quantity }
     val totalProfit = totalRevenue - totalCost
     val marginPct = if (totalRevenue > 0) (totalProfit / totalRevenue) * 100.0 else 0.0
-
-    fun openDatePicker() {
-        val cal = Calendar.getInstance()
-        if (selectedSpecificDateMillis != null) {
-            cal.timeInMillis = selectedSpecificDateMillis
-        }
-        DatePickerDialog(
-            context,
-            { _, year, month, dayOfMonth ->
-                val pickedCal = Calendar.getInstance().apply {
-                    set(Calendar.YEAR, year)
-                    set(Calendar.MONTH, month)
-                    set(Calendar.DAY_OF_MONTH, dayOfMonth)
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
-                onSelectSpecificDate(pickedCal.timeInMillis)
-            },
-            cal.get(Calendar.YEAR),
-            cal.get(Calendar.MONTH),
-            cal.get(Calendar.DAY_OF_MONTH)
-        ).show()
-    }
 
     BoxWithConstraints(
         modifier = modifier.fillMaxSize()
@@ -159,7 +138,7 @@ fun SalesLogScreen(
                 .fillMaxSize()
                 .padding(horizontal = if (useTwoColumnGrid) 20.dp else 16.dp, vertical = 12.dp)
         ) {
-            // 1. Search Bar & Date Picker & Sort Button
+            // 1. Search Bar & Sort Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -168,7 +147,7 @@ fun SalesLogScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = onSearchQueryChange,
-                    placeholder = { Text("Search items...", fontSize = 13.sp) },
+                    placeholder = { Text("Search items or notes...", fontSize = 13.sp) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Default.Search,
@@ -201,31 +180,6 @@ fun SalesLogScreen(
                         .weight(1f)
                         .testTag("search_sales_input")
                 )
-
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (selectedSpecificDateMillis != null) BrandDark else SurfaceWhite)
-                        .border(
-                            1.dp,
-                            if (selectedSpecificDateMillis != null) BrandDark else BorderHairline,
-                            RoundedCornerShape(14.dp)
-                        )
-                        .bounceClick {
-                            performHapticTap(context, hapticsEnabled)
-                            openDatePicker()
-                        }
-                        .testTag("date_picker_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CalendarToday,
-                        contentDescription = "Filter by Specific Date",
-                        tint = if (selectedSpecificDateMillis != null) SurfaceWhite else TextPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
 
                 Box {
                     Box(
@@ -274,68 +228,18 @@ fun SalesLogScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 2. Time Filter Chips Row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (selectedSpecificDateMillis != null) {
-                    val formattedDate = sdfDateOnly.format(Date(selectedSpecificDateMillis))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(BrandDark)
-                            .clickable { onSelectSpecificDate(null) }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = formattedDate,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = SurfaceWhite
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.Default.Clear,
-                                contentDescription = "Clear Date Filter",
-                                tint = SurfaceWhite,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                    }
-                }
-
-                TimeFilter.entries.forEach { filter ->
-                    val isSelected = selectedSpecificDateMillis == null && timeFilter == filter
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isSelected) RevenueSapphire else SurfaceWhite)
-                            .border(
-                                1.dp,
-                                if (isSelected) RevenueSapphire else BorderHairline,
-                                RoundedCornerShape(10.dp)
-                            )
-                            .bounceClick {
-                                performHapticTap(context, hapticsEnabled)
-                                onSelectSpecificDate(null)
-                                onTimeFilterChange(filter)
-                            }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = filter.label,
-                            fontSize = 12.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) SurfaceWhite else TextPrimary
-                        )
-                    }
-                }
-            }
+            // 2. Unified Day / Week / Month Period Filter Bar
+            PeriodFilterBar(
+                timeFilter = timeFilter,
+                selectedAnchorMillis = selectedAnchorMillis,
+                periodLabel = periodLabel,
+                hapticsEnabled = hapticsEnabled,
+                onTimeFilterChange = onTimeFilterChange,
+                onSelectSpecificDay = onSelectSpecificDay,
+                onSelectSpecificWeek = onSelectSpecificWeek,
+                onSelectSpecificMonth = onSelectSpecificMonth,
+                onStepPeriod = onStepPeriod
+            )
 
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -373,7 +277,7 @@ fun SalesLogScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 4. Filtered Period Summary Banner (responsive so big numbers never clip or collide)
+            // 4. Period Totals Summary Banner (always shows exact totals for selected Day/Week/Month)
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = SurfaceWhite,
@@ -382,32 +286,53 @@ fun SalesLogScreen(
                     .fillMaxWidth()
                     .border(1.dp, BorderHairline, RoundedCornerShape(16.dp))
             ) {
-                if (isNarrow) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            SummaryMetricCell("SALES", "${sales.size}", TextPrimary, Modifier.weight(1f))
-                            SummaryMetricCell("REVENUE", formatMoney(totalRevenue, currencySymbol), RevenueSapphire, Modifier.weight(1f), Alignment.End)
-                        }
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            SummaryMetricCell("NET PROFIT", formatMoney(totalProfit, currencySymbol, showPlus = true), if (totalProfit >= 0) ProfitEmerald else LossRose, Modifier.weight(1f))
-                            SummaryMetricCell("MARGIN", "${formatNumber(marginPct, 1)}%", if (totalProfit >= 0) ProfitEmerald else LossRose, Modifier.weight(1f), Alignment.End)
-                        }
-                    }
-                } else {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SummaryMetricCell("SALES", "${sales.size}", TextPrimary, Modifier.weight(0.65f))
-                        SummaryMetricCell("REVENUE", formatMoney(totalRevenue, currencySymbol), RevenueSapphire, Modifier.weight(1.1f))
-                        SummaryMetricCell("NET PROFIT", formatMoney(totalProfit, currencySymbol, showPlus = true), if (totalProfit >= 0) ProfitEmerald else LossRose, Modifier.weight(1.1f))
-                        SummaryMetricCell("MARGIN", "${formatNumber(marginPct, 1)}%", if (totalProfit >= 0) ProfitEmerald else LossRose, Modifier.weight(0.75f), Alignment.End)
+                        Text(
+                            text = periodLabel.uppercase(Locale.US),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp,
+                            color = RevenueSapphire,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "${sales.size} sales • Cost ${formatMoney(totalCost, currencySymbol)}",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextMuted,
+                            style = TabularNumberStyle
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    if (isNarrow) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                SummaryMetricCell("REVENUE", formatMoney(totalRevenue, currencySymbol), RevenueSapphire, Modifier.weight(1f))
+                                SummaryMetricCell("NET PROFIT", formatMoney(totalProfit, currencySymbol, showPlus = true), if (totalProfit >= 0) ProfitEmerald else LossRose, Modifier.weight(1f), Alignment.End)
+                            }
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                SummaryMetricCell("TOTAL COST", formatMoney(totalCost, currencySymbol), CostAmber, Modifier.weight(1f))
+                                SummaryMetricCell("MARGIN", "${formatNumber(marginPct, 1)}%", if (totalProfit >= 0) ProfitEmerald else LossRose, Modifier.weight(1f), Alignment.End)
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SummaryMetricCell("REVENUE", formatMoney(totalRevenue, currencySymbol), RevenueSapphire, Modifier.weight(1.1f))
+                            SummaryMetricCell("COST", formatMoney(totalCost, currencySymbol), CostAmber, Modifier.weight(0.95f))
+                            SummaryMetricCell("NET PROFIT", formatMoney(totalProfit, currencySymbol, showPlus = true), if (totalProfit >= 0) ProfitEmerald else LossRose, Modifier.weight(1.1f))
+                            SummaryMetricCell("MARGIN", "${formatNumber(marginPct, 1)}%", if (totalProfit >= 0) ProfitEmerald else LossRose, Modifier.weight(0.75f), Alignment.End)
+                        }
                     }
                 }
             }
@@ -422,16 +347,34 @@ fun SalesLogScreen(
                         .weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(24.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(CircleShape)
+                                .background(RevenueSapphireBg),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SearchOff,
+                                contentDescription = null,
+                                tint = RevenueSapphire,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "No sales match this filter",
+                            text = "No sales in $periodLabel",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = TextSecondary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Try switching dates, clearing search, or adding a sale",
+                            text = "Use the period arrows above or switch to All Time",
                             fontSize = 12.sp,
                             color = TextMuted
                         )
@@ -582,7 +525,8 @@ private fun DetailedSaleCard(
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary,
-                        maxLines = 1,
+                        lineHeight = 19.sp,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(2.dp))

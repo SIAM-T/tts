@@ -8,6 +8,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.analytics.AnalyticsEngine
+import com.example.analytics.PeriodQuickTotal
 import com.example.analytics.SalesAnalyticsReport
 import com.example.data.AppDatabase
 import com.example.data.SaleRepository
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,9 +37,14 @@ import java.util.Locale
 enum class TimeFilter(val label: String) {
     TODAY("Today"),
     YESTERDAY("Yesterday"),
-    LAST_7_DAYS("7 Days"),
-    LAST_30_DAYS("30 Days"),
-    ALL_TIME("All Time")
+    THIS_WEEK("This Week"),
+    THIS_MONTH("This Month"),
+    LAST_7_DAYS("Last 7D"),
+    LAST_30_DAYS("Last 30D"),
+    ALL_TIME("All Time"),
+    SPECIFIC_DAY("Pick Day"),
+    SPECIFIC_WEEK("Pick Week"),
+    SPECIFIC_MONTH("Pick Month")
 }
 
 enum class MarginFilterTier(val label: String) {
@@ -106,8 +113,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
-    private val _selectedSpecificDateMillis = MutableStateFlow<Long?>(null)
-    val selectedSpecificDateMillis: StateFlow<Long?> = _selectedSpecificDateMillis.asStateFlow()
+    private val _selectedAnchorMillis = MutableStateFlow(System.currentTimeMillis())
+    val selectedAnchorMillis: StateFlow<Long> = _selectedAnchorMillis.asStateFlow()
 
     private val _snackMessage = MutableSharedFlow<String>()
     val snackMessage: SharedFlow<String> = _snackMessage.asSharedFlow()
@@ -120,7 +127,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val recentTitles: StateFlow<List<String>> = repository.recentTitles
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val todaySummary: StateFlow<TodaySummary> = allSales.combine(_timeFilter) { sales, _ ->
+    val todaySummary: StateFlow<TodaySummary> = allSales.map { sales ->
         val todayItems = sales.filter { AnalyticsEngine.isToday(it.timestamp) }
         val rev = todayItems.sumOf { it.price * it.quantity }
         val cost = todayItems.sumOf { it.cost * it.quantity }
@@ -137,11 +144,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TodaySummary())
 
+    val thisWeekTotal: StateFlow<PeriodQuickTotal> = allSales.map { sales ->
+        val now = System.currentTimeMillis()
+        AnalyticsEngine.summarizePeriod(sales.filter { AnalyticsEngine.isSameWeek(it.timestamp, now) })
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PeriodQuickTotal())
+
+    val thisMonthTotal: StateFlow<PeriodQuickTotal> = allSales.map { sales ->
+        val cal = Calendar.getInstance()
+        val year = cal.get(Calendar.YEAR)
+        val month = cal.get(Calendar.MONTH)
+        AnalyticsEngine.summarizePeriod(sales.filter { AnalyticsEngine.isSameMonth(it.timestamp, year, month) })
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PeriodQuickTotal())
+
+    val periodDisplayLabel: StateFlow<String> = combine(
+        _timeFilter,
+        _selectedAnchorMillis
+    ) { filter, anchor ->
+        formatPeriodLabel(filter, anchor)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), formatPeriodLabel(TimeFilter.TODAY, System.currentTimeMillis()))
+
     private data class FilterState(
         val time: TimeFilter,
         val margin: MarginFilterTier,
         val query: String,
-        val specificDate: Long?,
+        val anchorMillis: Long,
         val sort: SortOrder
     )
 
@@ -149,31 +175,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _timeFilter,
         _marginFilter,
         _searchQuery,
-        _selectedSpecificDateMillis,
+        _selectedAnchorMillis,
         _sortOrder
-    ) { time, margin, query, specificDate, sort ->
-        FilterState(time, margin, query, specificDate, sort)
+    ) { time, margin, query, anchorMillis, sort ->
+        FilterState(time, margin, query, anchorMillis, sort)
     }
 
     val filteredSales: StateFlow<List<SaleEntity>> = combine(allSales, filterParams) { sales, filter ->
-        var list = sales
-
-        if (filter.specificDate != null) {
-            val targetCal = Calendar.getInstance().apply { timeInMillis = filter.specificDate }
-            list = list.filter { s ->
-                val sCal = Calendar.getInstance().apply { timeInMillis = s.timestamp }
-                sCal.get(Calendar.YEAR) == targetCal.get(Calendar.YEAR) &&
-                        sCal.get(Calendar.DAY_OF_YEAR) == targetCal.get(Calendar.DAY_OF_YEAR)
-            }
-        } else {
-            list = when (filter.time) {
-                TimeFilter.TODAY -> list.filter { AnalyticsEngine.isToday(it.timestamp) }
-                TimeFilter.YESTERDAY -> list.filter { AnalyticsEngine.isYesterday(it.timestamp) }
-                TimeFilter.LAST_7_DAYS -> list.filter { AnalyticsEngine.isInLastDays(it.timestamp, 7) }
-                TimeFilter.LAST_30_DAYS -> list.filter { AnalyticsEngine.isInLastDays(it.timestamp, 30) }
-                TimeFilter.ALL_TIME -> list
-            }
-        }
+        var list = filterSalesByPeriod(sales, filter.time, filter.anchorMillis)
 
         list = when (filter.margin) {
             MarginFilterTier.ALL -> list
@@ -184,8 +193,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         if (filter.query.isNotBlank()) {
-            val q = filter.query.trim().lowercase()
-            list = list.filter { it.title.lowercase().contains(q) || it.note.lowercase().contains(q) }
+            val q = filter.query.trim().lowercase(Locale.ROOT)
+            list = list.filter {
+                it.title.lowercase(Locale.ROOT).contains(q) ||
+                    it.note.lowercase(Locale.ROOT).contains(q)
+            }
         }
 
         list = when (filter.sort) {
@@ -201,30 +213,139 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val currentAnalyticsReport: StateFlow<SalesAnalyticsReport> = combine(
         allSales,
         _timeFilter,
-        _selectedSpecificDateMillis
-    ) { sales, time, specificDate ->
-        val list = if (specificDate != null) {
-            val targetCal = Calendar.getInstance().apply { timeInMillis = specificDate }
-            sales.filter { s ->
-                val sCal = Calendar.getInstance().apply { timeInMillis = s.timestamp }
-                sCal.get(Calendar.YEAR) == targetCal.get(Calendar.YEAR) &&
-                        sCal.get(Calendar.DAY_OF_YEAR) == targetCal.get(Calendar.DAY_OF_YEAR)
-            }
-        } else {
-            when (time) {
-                TimeFilter.TODAY -> sales.filter { AnalyticsEngine.isToday(it.timestamp) }
-                TimeFilter.YESTERDAY -> sales.filter { AnalyticsEngine.isYesterday(it.timestamp) }
-                TimeFilter.LAST_7_DAYS -> sales.filter { AnalyticsEngine.isInLastDays(it.timestamp, 7) }
-                TimeFilter.LAST_30_DAYS -> sales.filter { AnalyticsEngine.isInLastDays(it.timestamp, 30) }
-                TimeFilter.ALL_TIME -> sales
-            }
-        }
+        _selectedAnchorMillis
+    ) { sales, time, anchor ->
+        val list = filterSalesByPeriod(sales, time, anchor)
         AnalyticsEngine.generateReport(list)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AnalyticsEngine.generateReport(emptyList()))
 
+    private val allTimeAnalytics: StateFlow<SalesAnalyticsReport> = allSales.map { sales ->
+        AnalyticsEngine.generateReport(sales)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AnalyticsEngine.generateReport(emptyList()))
+
+    val allTimeWeeklyTotals: StateFlow<List<com.example.analytics.WeeklySummary>> = allTimeAnalytics
+        .map { it.weeklyBreakdown }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allTimeMonthlyTotals: StateFlow<List<com.example.analytics.MonthlySummary>> = allTimeAnalytics
+        .map { it.monthlyBreakdown }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private fun filterSalesByPeriod(
+        sales: List<SaleEntity>,
+        filter: TimeFilter,
+        anchorMillis: Long
+    ): List<SaleEntity> {
+        val now = System.currentTimeMillis()
+        val calNow = Calendar.getInstance()
+        val anchorCal = Calendar.getInstance().apply { timeInMillis = anchorMillis }
+
+        return when (filter) {
+            TimeFilter.TODAY -> sales.filter { AnalyticsEngine.isToday(it.timestamp) }
+            TimeFilter.YESTERDAY -> sales.filter { AnalyticsEngine.isYesterday(it.timestamp) }
+            TimeFilter.THIS_WEEK -> sales.filter { AnalyticsEngine.isSameWeek(it.timestamp, now) }
+            TimeFilter.THIS_MONTH -> sales.filter {
+                AnalyticsEngine.isSameMonth(
+                    it.timestamp,
+                    calNow.get(Calendar.YEAR),
+                    calNow.get(Calendar.MONTH)
+                )
+            }
+            TimeFilter.LAST_7_DAYS -> sales.filter { AnalyticsEngine.isInLastDays(it.timestamp, 7) }
+            TimeFilter.LAST_30_DAYS -> sales.filter { AnalyticsEngine.isInLastDays(it.timestamp, 30) }
+            TimeFilter.ALL_TIME -> sales
+            TimeFilter.SPECIFIC_DAY -> sales.filter { AnalyticsEngine.isSameDay(it.timestamp, anchorMillis) }
+            TimeFilter.SPECIFIC_WEEK -> sales.filter { AnalyticsEngine.isSameWeek(it.timestamp, anchorMillis) }
+            TimeFilter.SPECIFIC_MONTH -> sales.filter {
+                AnalyticsEngine.isSameMonth(
+                    it.timestamp,
+                    anchorCal.get(Calendar.YEAR),
+                    anchorCal.get(Calendar.MONTH)
+                )
+            }
+        }
+    }
+
+    private fun formatPeriodLabel(filter: TimeFilter, anchorMillis: Long): String {
+        val now = System.currentTimeMillis()
+        val sdfDay = SimpleDateFormat("EEE, MMM d, yyyy", Locale.US)
+        val sdfMonth = SimpleDateFormat("MMMM yyyy", Locale.US)
+        return when (filter) {
+            TimeFilter.TODAY -> "Today • ${SimpleDateFormat("MMM d", Locale.US).format(Date(now))}"
+            TimeFilter.YESTERDAY -> {
+                val y = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }.timeInMillis
+                "Yesterday • ${SimpleDateFormat("MMM d", Locale.US).format(Date(y))}"
+            }
+            TimeFilter.THIS_WEEK -> {
+                val s = AnalyticsEngine.startOfWeek(now)
+                val e = AnalyticsEngine.endOfWeek(s)
+                "This Week • ${AnalyticsEngine.formatWeekRangeShort(s, e)}"
+            }
+            TimeFilter.THIS_MONTH -> sdfMonth.format(Date(now))
+            TimeFilter.LAST_7_DAYS -> "Last 7 Days"
+            TimeFilter.LAST_30_DAYS -> "Last 30 Days"
+            TimeFilter.ALL_TIME -> "All Recorded History"
+            TimeFilter.SPECIFIC_DAY -> sdfDay.format(Date(anchorMillis))
+            TimeFilter.SPECIFIC_WEEK -> {
+                val s = AnalyticsEngine.startOfWeek(anchorMillis)
+                val e = AnalyticsEngine.endOfWeek(s)
+                "Week: ${AnalyticsEngine.formatWeekRangeShort(s, e)}"
+            }
+            TimeFilter.SPECIFIC_MONTH -> sdfMonth.format(Date(anchorMillis))
+        }
+    }
+
     fun setTimeFilter(filter: TimeFilter) {
-        _selectedSpecificDateMillis.value = null
+        if (filter == TimeFilter.SPECIFIC_DAY ||
+            filter == TimeFilter.SPECIFIC_WEEK ||
+            filter == TimeFilter.SPECIFIC_MONTH
+        ) {
+            // Keep anchor or default to today if switching from All Time
+            if (_timeFilter.value != filter) {
+                _selectedAnchorMillis.value = System.currentTimeMillis()
+            }
+        }
         _timeFilter.value = filter
+    }
+
+    fun selectSpecificDay(millis: Long) {
+        _selectedAnchorMillis.value = AnalyticsEngine.startOfDay(millis)
+        _timeFilter.value = TimeFilter.SPECIFIC_DAY
+    }
+
+    fun selectSpecificWeek(anchorMillis: Long) {
+        _selectedAnchorMillis.value = AnalyticsEngine.startOfWeek(anchorMillis)
+        _timeFilter.value = TimeFilter.SPECIFIC_WEEK
+    }
+
+    fun selectSpecificMonth(year: Int, month: Int) {
+        _selectedAnchorMillis.value = AnalyticsEngine.startOfMonth(year, month)
+        _timeFilter.value = TimeFilter.SPECIFIC_MONTH
+    }
+
+    fun stepPeriod(delta: Int) {
+        val current = _timeFilter.value
+        val base = when (current) {
+            TimeFilter.TODAY, TimeFilter.THIS_WEEK, TimeFilter.THIS_MONTH -> System.currentTimeMillis()
+            else -> _selectedAnchorMillis.value
+        }
+        val cal = Calendar.getInstance().apply { timeInMillis = base }
+        when (current) {
+            TimeFilter.TODAY, TimeFilter.YESTERDAY, TimeFilter.SPECIFIC_DAY -> {
+                if (current == TimeFilter.YESTERDAY) cal.add(Calendar.DAY_OF_YEAR, -1)
+                cal.add(Calendar.DAY_OF_YEAR, delta)
+                selectSpecificDay(cal.timeInMillis)
+            }
+            TimeFilter.THIS_WEEK, TimeFilter.SPECIFIC_WEEK, TimeFilter.LAST_7_DAYS -> {
+                cal.add(Calendar.WEEK_OF_YEAR, delta)
+                selectSpecificWeek(cal.timeInMillis)
+            }
+            TimeFilter.THIS_MONTH, TimeFilter.SPECIFIC_MONTH, TimeFilter.LAST_30_DAYS -> {
+                cal.add(Calendar.MONTH, delta)
+                selectSpecificMonth(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH))
+            }
+            TimeFilter.ALL_TIME -> Unit
+        }
     }
 
     fun setMarginFilter(filter: MarginFilterTier) {
@@ -239,25 +360,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _searchQuery.value = query
     }
 
-    fun setSelectedSpecificDate(millis: Long?) {
-        _selectedSpecificDateMillis.value = millis
-    }
-
     fun recordSale(title: String, price: Double, cost: Double, quantity: Int = 1, note: String = "", customTimestamp: Long? = null) {
         viewModelScope.launch {
             val finalPrice = if (price < 0) 0.0 else price
             val finalCost = if (cost < 0) 0.0 else cost
             val time = customTimestamp ?: System.currentTimeMillis()
             val cleanTitle = if (title.isBlank()) "Quick Sale" else title.trim()
+            val safeQty = quantity.coerceAtLeast(1)
 
             val sale = SaleEntity(
                 title = cleanTitle,
                 price = finalPrice,
                 cost = finalCost,
-                profit = (finalPrice - finalCost) * quantity,
+                profit = (finalPrice - finalCost) * safeQty,
                 marginPercent = if (finalPrice > 0) ((finalPrice - finalCost) / finalPrice) * 100.0 else 0.0,
                 timestamp = time,
-                quantity = quantity.coerceAtLeast(1),
+                quantity = safeQty,
                 note = note.trim()
             )
             repository.insertSale(sale)
@@ -299,7 +417,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun seedSampleData() {
         viewModelScope.launch {
             repository.seedSampleData()
-            _snackMessage.emit("13 realistic store sales loaded!")
+            _snackMessage.emit("Sample sales across multiple weeks & months loaded!")
         }
     }
 
@@ -467,7 +585,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val fileResult = withContext(Dispatchers.IO) {
                 runCatching {
                     val exportDir = File(app.cacheDir, "exports").apply { mkdirs() }
-                    // Clean old cached exports
                     exportDir.listFiles()?.forEach { it.delete() }
                     val file = File(exportDir, fileName)
                     FileOutputStream(file).use { fos ->

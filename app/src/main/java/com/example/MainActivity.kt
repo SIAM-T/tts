@@ -79,6 +79,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.MainViewModel
+import com.example.ui.TimeFilter
 import com.example.ui.components.PinLockScreen
 import com.example.ui.components.ambientFinancialBackdrop
 import com.example.ui.components.performHapticTap
@@ -117,7 +118,6 @@ class MainActivity : ComponentActivity() {
             MyApplicationTheme {
                 val context = LocalContext.current
 
-                // Reactive StateFlows
                 val isUnlocked by viewModel.isUnlocked.collectAsStateWithLifecycle()
                 val isPinEnabled by viewModel.isPinEnabled.collectAsStateWithLifecycle()
                 val isBiometricEnabled by viewModel.isBiometricEnabled.collectAsStateWithLifecycle()
@@ -128,6 +128,8 @@ class MainActivity : ComponentActivity() {
                 val dailyTargetProfit by viewModel.dailyTargetProfit.collectAsStateWithLifecycle()
 
                 val todaySummary by viewModel.todaySummary.collectAsStateWithLifecycle()
+                val thisWeekTotal by viewModel.thisWeekTotal.collectAsStateWithLifecycle()
+                val thisMonthTotal by viewModel.thisMonthTotal.collectAsStateWithLifecycle()
                 val allSales by viewModel.allSales.collectAsStateWithLifecycle()
                 val recentTitles by viewModel.recentTitles.collectAsStateWithLifecycle()
                 val filteredSales by viewModel.filteredSales.collectAsStateWithLifecycle()
@@ -135,13 +137,15 @@ class MainActivity : ComponentActivity() {
                 val marginFilter by viewModel.marginFilter.collectAsStateWithLifecycle()
                 val sortOrder by viewModel.sortOrder.collectAsStateWithLifecycle()
                 val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
-                val selectedSpecificDateMillis by viewModel.selectedSpecificDateMillis.collectAsStateWithLifecycle()
+                val selectedAnchorMillis by viewModel.selectedAnchorMillis.collectAsStateWithLifecycle()
+                val periodLabel by viewModel.periodDisplayLabel.collectAsStateWithLifecycle()
                 val analyticsReport by viewModel.currentAnalyticsReport.collectAsStateWithLifecycle()
+                val allTimeWeeklyTotals by viewModel.allTimeWeeklyTotals.collectAsStateWithLifecycle()
+                val allTimeMonthlyTotals by viewModel.allTimeMonthlyTotals.collectAsStateWithLifecycle()
 
                 var currentTab by remember { mutableStateOf(AppTab.QUICK_SALE) }
                 val snackbarHostState = remember { SnackbarHostState() }
 
-                // Background auto-lock observer (respects suppressAutoLockOnce for system file pickers)
                 LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
                     viewModel.onAppBackgrounded()
                 }
@@ -160,8 +164,8 @@ class MainActivity : ComponentActivity() {
                     }
 
                     PinLockScreen(
-                        title = storeName,
-                        subtitle = "Enter 4-digit PIN to access store ledger",
+                        title = "Hisab",
+                        subtitle = "$storeName • Enter 4-digit PIN to unlock",
                         showBiometricButton = isBiometricEnabled && viewModel.securityManager.canUseBiometrics(),
                         hapticsEnabled = isHapticsEnabled,
                         onPinComplete = { pin -> viewModel.unlockWithPin(pin) },
@@ -253,6 +257,8 @@ class MainActivity : ComponentActivity() {
                                             AppTab.QUICK_SALE -> {
                                                 QuickSaleScreen(
                                                     todaySummary = todaySummary,
+                                                    thisWeekTotal = thisWeekTotal,
+                                                    thisMonthTotal = thisMonthTotal,
                                                     recentSales = allSales,
                                                     recentTitles = recentTitles,
                                                     currencySymbol = currencySymbol,
@@ -264,7 +270,15 @@ class MainActivity : ComponentActivity() {
                                                     },
                                                     onDuplicateSale = { viewModel.duplicateSale(it) },
                                                     onDeleteSale = { viewModel.deleteSale(it) },
-                                                    onNavigateToLog = { currentTab = AppTab.SALES_LOG }
+                                                    onNavigateToLog = { currentTab = AppTab.SALES_LOG },
+                                                    onOpenWeekAnalytics = {
+                                                        viewModel.setTimeFilter(TimeFilter.THIS_WEEK)
+                                                        currentTab = AppTab.ANALYTICS
+                                                    },
+                                                    onOpenMonthAnalytics = {
+                                                        viewModel.setTimeFilter(TimeFilter.THIS_MONTH)
+                                                        currentTab = AppTab.ANALYTICS
+                                                    }
                                                 )
                                             }
 
@@ -275,14 +289,18 @@ class MainActivity : ComponentActivity() {
                                                     marginFilter = marginFilter,
                                                     sortOrder = sortOrder,
                                                     searchQuery = searchQuery,
-                                                    selectedSpecificDateMillis = selectedSpecificDateMillis,
+                                                    selectedAnchorMillis = selectedAnchorMillis,
+                                                    periodLabel = periodLabel,
                                                     currencySymbol = currencySymbol,
                                                     hapticsEnabled = isHapticsEnabled,
                                                     onTimeFilterChange = { viewModel.setTimeFilter(it) },
                                                     onMarginFilterChange = { viewModel.setMarginFilter(it) },
                                                     onSortOrderChange = { viewModel.setSortOrder(it) },
                                                     onSearchQueryChange = { viewModel.setSearchQuery(it) },
-                                                    onSelectSpecificDate = { viewModel.setSelectedSpecificDate(it) },
+                                                    onSelectSpecificDay = { viewModel.selectSpecificDay(it) },
+                                                    onSelectSpecificWeek = { viewModel.selectSpecificWeek(it) },
+                                                    onSelectSpecificMonth = { y, m -> viewModel.selectSpecificMonth(y, m) },
+                                                    onStepPeriod = { viewModel.stepPeriod(it) },
                                                     onDuplicateSale = { viewModel.duplicateSale(it) },
                                                     onUpdateSale = { viewModel.updateSale(it) },
                                                     onDeleteSale = { viewModel.deleteSale(it) }
@@ -292,13 +310,19 @@ class MainActivity : ComponentActivity() {
                                             AppTab.ANALYTICS -> {
                                                 AnalyticsScreen(
                                                     report = analyticsReport,
+                                                    allTimeWeeklyTotals = allTimeWeeklyTotals,
+                                                    allTimeMonthlyTotals = allTimeMonthlyTotals,
                                                     timeFilter = timeFilter,
-                                                    selectedSpecificDateMillis = selectedSpecificDateMillis,
+                                                    selectedAnchorMillis = selectedAnchorMillis,
+                                                    periodLabel = periodLabel,
                                                     currencySymbol = currencySymbol,
                                                     dailyTargetProfit = dailyTargetProfit,
                                                     hapticsEnabled = isHapticsEnabled,
                                                     onTimeFilterChange = { viewModel.setTimeFilter(it) },
-                                                    onSelectSpecificDate = { viewModel.setSelectedSpecificDate(it) }
+                                                    onSelectSpecificDay = { viewModel.selectSpecificDay(it) },
+                                                    onSelectSpecificWeek = { viewModel.selectSpecificWeek(it) },
+                                                    onSelectSpecificMonth = { y, m -> viewModel.selectSpecificMonth(y, m) },
+                                                    onStepPeriod = { viewModel.stepPeriod(it) }
                                                 )
                                             }
 
@@ -361,7 +385,7 @@ fun HisabTopBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SurfaceWhite.copy(alpha = 0.94f))
+            .background(SurfaceWhite.copy(alpha = 0.96f))
     ) {
         Row(
             modifier = Modifier
@@ -377,7 +401,7 @@ fun HisabTopBar(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(40.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(BrandDark),
                     contentAlignment = Alignment.Center
@@ -386,19 +410,20 @@ fun HisabTopBar(
                         imageVector = Icons.AutoMirrored.Filled.TrendingUp,
                         contentDescription = null,
                         tint = ProfitEmerald,
-                        modifier = Modifier.size(21.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = "Hisab",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Black,
-                            color = TextPrimary
+                            color = TextPrimary,
+                            maxLines = 1
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(7.dp))
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
@@ -415,10 +440,10 @@ fun HisabTopBar(
                     }
                     Text(
                         text = "$storeName • ${currentTab.label}",
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = TextSecondary,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

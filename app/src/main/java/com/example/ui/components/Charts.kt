@@ -29,8 +29,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -62,14 +67,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.analytics.DailySummary
 import com.example.analytics.MarginHealthBreakdown
+import com.example.analytics.MonthlySummary
 import com.example.analytics.ProductStat
 import com.example.analytics.TimeOfDayStat
+import com.example.analytics.WeeklySummary
 import com.example.ui.theme.BorderHairline
+import com.example.ui.theme.BrandDark
 import com.example.ui.theme.CostAmber
 import com.example.ui.theme.LossRose
 import com.example.ui.theme.ProfitEmerald
+import com.example.ui.theme.ProfitEmeraldBg
 import com.example.ui.theme.ProfitEmeraldBright
 import com.example.ui.theme.RevenueSapphire
+import com.example.ui.theme.RevenueSapphireBg
 import com.example.ui.theme.RevenueSapphireBright
 import com.example.ui.theme.SurfaceSubtle
 import com.example.ui.theme.SurfaceWhite
@@ -92,13 +102,38 @@ fun RevenueProfitBarChart(
             shadowElevation = 2.dp,
             modifier = modifier
                 .fillMaxWidth()
-                .height(180.dp)
+                .height(190.dp)
                 .border(1.dp, BorderHairline, RoundedCornerShape(20.dp))
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(RevenueSapphireBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.BarChart,
+                        contentDescription = null,
+                        tint = RevenueSapphire,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "No sales in selected period to chart",
+                    text = "No sales in this period to chart",
                     fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextSecondary
+                )
+                Text(
+                    text = "Switch period above or record a new sale",
+                    fontSize = 11.sp,
                     color = TextMuted
                 )
             }
@@ -243,7 +278,6 @@ fun RevenueProfitBarChart(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Responsive Chart Canvas area (expands to fill wide containers, scrolls for many days)
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val minSlotWidth = 64.dp
                 val desiredWidth = minSlotWidth * dailyData.size
@@ -275,7 +309,6 @@ fun RevenueProfitBarChart(
                         val barWidth = (slotWidth * 0.24f).coerceIn(10.dp.toPx(), 20.dp.toPx())
                         val spacing = 4.dp.toPx()
 
-                        // Grid lines
                         val steps = 3
                         for (i in 0..steps) {
                             val y = h - (h / steps) * i
@@ -300,7 +333,6 @@ fun RevenueProfitBarChart(
                                 )
                             }
 
-                            // Revenue Bar with gradient
                             val revHeight = ((item.totalRevenue / maxVal) * h * progress).toFloat().coerceAtLeast(3f)
                             val revLeft = centerX - barWidth - spacing / 2f
                             val revTop = h - revHeight
@@ -315,12 +347,11 @@ fun RevenueProfitBarChart(
                                 cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
                             )
 
-                            // Profit Bar with gradient
                             val profVal = item.netProfit
                             val isLoss = profVal < 0
                             val profHeight = ((abs(profVal) / maxVal) * h * progress).toFloat().coerceAtLeast(3f)
                             val profLeft = centerX + spacing / 2f
-                            val profTop = if (isLoss) h - profHeight else (h - profHeight)
+                            val profTop = h - profHeight
                             drawRoundRect(
                                 brush = Brush.verticalGradient(
                                     colors = if (isLoss) listOf(LossRose, Color(0xFFBE123C)) else listOf(ProfitEmeraldBright, ProfitEmerald),
@@ -348,6 +379,292 @@ fun RevenueProfitBarChart(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WeeklyTotalsCard(
+    weeks: List<WeeklySummary>,
+    currencySymbol: String,
+    onSelectWeek: (weekStartMillis: Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = SurfaceWhite,
+        shadowElevation = 2.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, BorderHairline, RoundedCornerShape(20.dp))
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(RevenueSapphireBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DateRange,
+                        contentDescription = null,
+                        tint = RevenueSapphire,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Column {
+                    Text(
+                        text = "WEEKLY TOTALS",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.7.sp,
+                        color = TextSecondary
+                    )
+                    Text(
+                        text = "Tap any week to inspect full week sales",
+                        fontSize = 11.sp,
+                        color = TextMuted
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            if (weeks.isEmpty()) {
+                Text("No weekly records in selected range", fontSize = 12.sp, color = TextMuted)
+                return@Column
+            }
+
+            val maxRev = weeks.maxOfOrNull { it.totalRevenue }?.coerceAtLeast(1.0) ?: 1.0
+            weeks.take(8).forEachIndexed { idx, wk ->
+                val isPos = wk.netProfit >= 0
+                val barFrac by animateFloatAsState(
+                    targetValue = (wk.totalRevenue / maxRev).toFloat().coerceIn(0.05f, 1f),
+                    animationSpec = tween(550, easing = FastOutSlowInEasing),
+                    label = "wk_bar_$idx"
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .bounceClick { onSelectWeek(wk.weekStartMillis) }
+                        .padding(vertical = 7.dp, horizontal = 4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = wk.weekLabel,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${wk.salesCount} sales • ${wk.unitsSold} units • Cost ${formatMoney(wk.totalCost, currencySymbol)}",
+                                fontSize = 11.sp,
+                                color = TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = formatMoney(wk.netProfit, currencySymbol, showPlus = true),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (isPos) ProfitEmerald else LossRose,
+                                    style = TabularNumberStyle
+                                )
+                                Text(
+                                    text = "Rev ${formatMoney(wk.totalRevenue, currencySymbol)} (${formatNumber(wk.marginPercent, 1)}%)",
+                                    fontSize = 11.sp,
+                                    color = TextSecondary,
+                                    style = TabularNumberStyle
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Open Week",
+                                tint = TextMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(SurfaceSubtle)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(barFrac)
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(if (isPos) RevenueSapphire else LossRose)
+                        )
+                    }
+                }
+                if (idx < weeks.take(8).lastIndex) {
+                    HorizontalDivider(color = BorderHairline)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MonthlyTotalsCard(
+    months: List<MonthlySummary>,
+    currencySymbol: String,
+    onSelectMonth: (year: Int, month: Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = SurfaceWhite,
+        shadowElevation = 2.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, BorderHairline, RoundedCornerShape(20.dp))
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(ProfitEmeraldBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CalendarMonth,
+                        contentDescription = null,
+                        tint = ProfitEmerald,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Column {
+                    Text(
+                        text = "MONTHLY TOTALS",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.7.sp,
+                        color = TextSecondary
+                    )
+                    Text(
+                        text = "Tap any month to filter & inspect",
+                        fontSize = 11.sp,
+                        color = TextMuted
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            if (months.isEmpty()) {
+                Text("No monthly records in selected range", fontSize = 12.sp, color = TextMuted)
+                return@Column
+            }
+
+            val maxRev = months.maxOfOrNull { it.totalRevenue }?.coerceAtLeast(1.0) ?: 1.0
+            months.take(12).forEachIndexed { idx, mo ->
+                val isPos = mo.netProfit >= 0
+                val barFrac by animateFloatAsState(
+                    targetValue = (mo.totalRevenue / maxRev).toFloat().coerceIn(0.05f, 1f),
+                    animationSpec = tween(550, easing = FastOutSlowInEasing),
+                    label = "mo_bar_$idx"
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .bounceClick { onSelectMonth(mo.year, mo.month) }
+                        .padding(vertical = 7.dp, horizontal = 4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = mo.monthLabel,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${mo.salesCount} sales • ${mo.unitsSold} units • Cost ${formatMoney(mo.totalCost, currencySymbol)}",
+                                fontSize = 11.sp,
+                                color = TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = formatMoney(mo.netProfit, currencySymbol, showPlus = true),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (isPos) ProfitEmerald else LossRose,
+                                    style = TabularNumberStyle
+                                )
+                                Text(
+                                    text = "Rev ${formatMoney(mo.totalRevenue, currencySymbol)} (${formatNumber(mo.marginPercent, 1)}%)",
+                                    fontSize = 11.sp,
+                                    color = TextSecondary,
+                                    style = TabularNumberStyle
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Open Month",
+                                tint = TextMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(SurfaceSubtle)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(barFrac)
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(if (isPos) ProfitEmerald else LossRose)
+                        )
+                    }
+                }
+                if (idx < months.take(12).lastIndex) {
+                    HorizontalDivider(color = BorderHairline)
                 }
             }
         }
@@ -829,7 +1146,7 @@ fun TopProductsList(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.Top
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -868,7 +1185,8 @@ fun TopProductsList(
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = TextPrimary,
-                                    maxLines = 1,
+                                    lineHeight = 17.sp,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
