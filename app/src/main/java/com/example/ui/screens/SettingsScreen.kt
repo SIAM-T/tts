@@ -593,7 +593,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Load Demo Store Sales", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                        Text("Add 13 sample sales across 6 days to explore analytics", fontSize = 11.sp, color = TextSecondary)
+                        Text("Add 15 sample sales across weeks & months to explore reports", fontSize = 11.sp, color = TextSecondary)
                     }
                 }
 
@@ -833,7 +833,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showSeedConfirmation = false },
             title = { Text("Load Sample Store Data?", fontWeight = FontWeight.Bold) },
-            text = { Text("Adds 13 realistic store sales across the past week so you can explore trends and reports immediately.") },
+            text = { Text("Adds 15 realistic store sales across multiple weeks and months so you can explore trends and reports immediately.") },
             confirmButton = {
                 Button(
                     onClick = {

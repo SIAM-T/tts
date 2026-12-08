@@ -96,4 +96,56 @@ class ExampleUnitTest {
         assertTrue(AnalyticsEngine.isSameMonth(novWeekLast, 2026, Calendar.NOVEMBER))
         assertFalse(AnalyticsEngine.isSameMonth(decWeek1, 2026, Calendar.NOVEMBER))
     }
+
+    @Test
+    fun testSaturdayStartWeekMonthFromFirstDayAndCustomRange() {
+        // Dec 5, 2026 is a Saturday; Dec 4, 2026 is Friday (previous week); Dec 11, 2026 is Friday (end of Sat-Fri week)
+        val fridayPrevWeek = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 4, 22, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val saturdayStart = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 5, 9, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val sundayInsideWeek = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 6, 15, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val fridayEnd = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 11, 23, 30, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val wkStartCal = Calendar.getInstance().apply {
+            timeInMillis = AnalyticsEngine.startOfWeek(sundayInsideWeek)
+        }
+        assertEquals(Calendar.SATURDAY, wkStartCal.get(Calendar.DAY_OF_WEEK))
+        assertEquals(5, wkStartCal.get(Calendar.DAY_OF_MONTH))
+
+        assertTrue(AnalyticsEngine.isSameWeek(saturdayStart, sundayInsideWeek))
+        assertTrue(AnalyticsEngine.isSameWeek(fridayEnd, sundayInsideWeek))
+        assertFalse(AnalyticsEngine.isSameWeek(fridayPrevWeek, sundayInsideWeek))
+
+        // Month starts strictly on 1st day of month
+        val nov30Late = Calendar.getInstance().apply {
+            set(2026, Calendar.NOVEMBER, 30, 23, 59, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val dec1Early = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 1, 0, 5, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        assertFalse(AnalyticsEngine.isSameMonth(nov30Late, 2026, Calendar.DECEMBER))
+        assertTrue(AnalyticsEngine.isSameMonth(dec1Early, 2026, Calendar.DECEMBER))
+
+        // Custom * day to * day range
+        val nov12 = Calendar.getInstance().apply {
+            set(2026, Calendar.NOVEMBER, 12, 14, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        assertTrue(AnalyticsEngine.isInRange(nov12, nov12, dec1Early))
+        assertTrue(AnalyticsEngine.isInRange(dec1Early, nov12, dec1Early))
+        assertFalse(AnalyticsEngine.isInRange(sundayInsideWeek, nov12, dec1Early))
+    }
 }

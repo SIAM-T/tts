@@ -426,7 +426,7 @@ fun WeeklyTotalsCard(
                         color = TextSecondary
                     )
                     Text(
-                        text = "Tap any week to inspect full week sales",
+                        text = "Saturday – Friday • Tap any week to inspect",
                         fontSize = 11.sp,
                         color = TextMuted
                     )
@@ -569,7 +569,7 @@ fun MonthlyTotalsCard(
                         color = TextSecondary
                     )
                     Text(
-                        text = "Tap any month to filter & inspect",
+                        text = "1st – Last day of month • Tap to inspect",
                         fontSize = 11.sp,
                         color = TextMuted
                     )

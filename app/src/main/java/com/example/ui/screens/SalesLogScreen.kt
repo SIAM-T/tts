@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.app.DatePickerDialog
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -49,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -88,6 +91,7 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -99,6 +103,8 @@ fun SalesLogScreen(
     sortOrder: SortOrder = SortOrder.NEWEST,
     searchQuery: String,
     selectedAnchorMillis: Long,
+    customRangeStartMillis: Long,
+    customRangeEndMillis: Long,
     periodLabel: String,
     currencySymbol: String,
     hapticsEnabled: Boolean = true,
@@ -109,6 +115,7 @@ fun SalesLogScreen(
     onSelectSpecificDay: (Long) -> Unit,
     onSelectSpecificWeek: (Long) -> Unit,
     onSelectSpecificMonth: (year: Int, month: Int) -> Unit,
+    onSelectCustomRange: (startMillis: Long, endMillis: Long) -> Unit,
     onStepPeriod: (Int) -> Unit,
     onDuplicateSale: (SaleEntity) -> Unit = {},
     onUpdateSale: (SaleEntity) -> Unit,
@@ -228,16 +235,19 @@ fun SalesLogScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 2. Unified Day / Week / Month Period Filter Bar
+            // 2. Unified Day / Week / Month / Range Period Filter Bar
             PeriodFilterBar(
                 timeFilter = timeFilter,
                 selectedAnchorMillis = selectedAnchorMillis,
+                customRangeStartMillis = customRangeStartMillis,
+                customRangeEndMillis = customRangeEndMillis,
                 periodLabel = periodLabel,
                 hapticsEnabled = hapticsEnabled,
                 onTimeFilterChange = onTimeFilterChange,
                 onSelectSpecificDay = onSelectSpecificDay,
                 onSelectSpecificWeek = onSelectSpecificWeek,
                 onSelectSpecificMonth = onSelectSpecificMonth,
+                onSelectCustomRange = onSelectCustomRange,
                 onStepPeriod = onStepPeriod
             )
 
@@ -665,22 +675,79 @@ private fun EditSaleDialog(
     onDismiss: () -> Unit,
     onSave: (SaleEntity) -> Unit
 ) {
+    val context = LocalContext.current
     var title by remember { mutableStateOf(sale.title) }
     var priceText by remember { mutableStateOf(sale.price.toString()) }
     var costText by remember { mutableStateOf(sale.cost.toString()) }
     var quantityText by remember { mutableStateOf(sale.quantity.toString()) }
     var note by remember { mutableStateOf(sale.note) }
+    var saleTimestamp by remember(sale.id) { mutableLongStateOf(sale.timestamp) }
+
+    val sdfDate = remember { SimpleDateFormat("EEE, dd MMM yyyy", Locale.US) }
 
     val p = priceText.toDoubleOrNull() ?: sale.price
     val c = costText.toDoubleOrNull() ?: sale.cost
     val q = (quantityText.toIntOrNull() ?: sale.quantity).coerceAtLeast(1)
     val previewProfit = (p - c) * q
 
+    fun openDatePicker() {
+        val cal = Calendar.getInstance().apply { timeInMillis = saleTimestamp }
+        DatePickerDialog(
+            context,
+            { _, year, month, dayOfMonth ->
+                val updatedCal = Calendar.getInstance().apply {
+                    timeInMillis = saleTimestamp
+                    set(Calendar.YEAR, year)
+                    set(Calendar.MONTH, month)
+                    set(Calendar.DAY_OF_MONTH, dayOfMonth)
+                }
+                saleTimestamp = updatedCal.timeInMillis
+            },
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH),
+            cal.get(Calendar.DAY_OF_MONTH)
+        ).apply {
+            datePicker.firstDayOfWeek = Calendar.SATURDAY
+        }.show()
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit Sale", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(RevenueSapphireBg)
+                        .border(1.dp, BorderHairline, RoundedCornerShape(12.dp))
+                        .clickable { openDatePicker() }
+                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("SALE DATE", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = RevenueSapphire)
+                            Text(
+                                text = sdfDate.format(Date(saleTimestamp)),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Default.CalendarToday,
+                            contentDescription = "Change sale date",
+                            tint = RevenueSapphire,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -756,6 +823,7 @@ private fun EditSaleDialog(
                         quantity = q,
                         profit = (p - c) * q,
                         marginPercent = if (p > 0) ((p - c) / p) * 100.0 else 0.0,
+                        timestamp = saleTimestamp,
                         note = note.trim()
                     )
                     onSave(updated)

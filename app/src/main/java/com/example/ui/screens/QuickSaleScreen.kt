@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.app.DatePickerDialog
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -7,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -69,6 +72,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.analytics.AnalyticsEngine
 import com.example.analytics.PeriodQuickTotal
 import com.example.model.SaleEntity
 import com.example.ui.TodaySummary
@@ -97,8 +101,20 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+private fun combineDateWithCurrentTime(dateMillis: Long): Long {
+    val nowCal = Calendar.getInstance()
+    return Calendar.getInstance().apply {
+        timeInMillis = dateMillis
+        set(Calendar.HOUR_OF_DAY, nowCal.get(Calendar.HOUR_OF_DAY))
+        set(Calendar.MINUTE, nowCal.get(Calendar.MINUTE))
+        set(Calendar.SECOND, nowCal.get(Calendar.SECOND))
+        set(Calendar.MILLISECOND, nowCal.get(Calendar.MILLISECOND))
+    }.timeInMillis
+}
 
 private fun sanitizeDecimalInput(raw: String): String {
     val sb = StringBuilder()
@@ -126,10 +142,11 @@ fun QuickSaleScreen(
     storeName: String = "My Store",
     dailyTargetProfit: Double = 100.0,
     hapticsEnabled: Boolean = true,
-    onRecordSale: (title: String, price: Double, cost: Double, quantity: Int) -> Unit,
+    onRecordSale: (title: String, price: Double, cost: Double, quantity: Int, customTimestamp: Long?) -> Unit,
     onDuplicateSale: (SaleEntity) -> Unit,
     onDeleteSale: (SaleEntity) -> Unit,
     onNavigateToLog: () -> Unit,
+    onViewRecordedDay: (Long) -> Unit = {},
     onOpenWeekAnalytics: () -> Unit = {},
     onOpenMonthAnalytics: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -139,14 +156,45 @@ fun QuickSaleScreen(
     var priceText by remember { mutableStateOf("") }
     var costText by remember { mutableStateOf("") }
     var quantity by remember { mutableIntStateOf(1) }
+    var selectedSaleDateMillis by remember { mutableStateOf<Long?>(null) }
     var lastRecordedProfit by remember { mutableDoubleStateOf(0.0) }
+    var lastRecordedTimestamp by remember { mutableStateOf<Long?>(null) }
     var showSuccessToast by remember { mutableStateOf(false) }
 
     val focusManager = LocalFocusManager.current
 
     val parsedPrice = priceText.toDoubleOrNull() ?: 0.0
     val parsedCost = costText.toDoubleOrNull() ?: 0.0
+    val isBackdated = selectedSaleDateMillis != null && !AnalyticsEngine.isToday(selectedSaleDateMillis!!)
     val hasAnyInput = title.isNotBlank() || priceText.isNotEmpty() || costText.isNotEmpty() || quantity > 1
+
+    val sdfToastDate = remember { SimpleDateFormat("dd-MM-yyyy", Locale.US) }
+    val sdfShortDate = remember { SimpleDateFormat("dd MMM yyyy", Locale.US) }
+
+    fun openSaleDatePicker() {
+        val anchor = selectedSaleDateMillis ?: System.currentTimeMillis()
+        val cal = Calendar.getInstance().apply { timeInMillis = anchor }
+        DatePickerDialog(
+            context,
+            { _, year, month, dayOfMonth ->
+                val picked = Calendar.getInstance().apply {
+                    set(Calendar.YEAR, year)
+                    set(Calendar.MONTH, month)
+                    set(Calendar.DAY_OF_MONTH, dayOfMonth)
+                    set(Calendar.HOUR_OF_DAY, 12)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }.timeInMillis
+                selectedSaleDateMillis = if (AnalyticsEngine.isToday(picked)) null else picked
+            },
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH),
+            cal.get(Calendar.DAY_OF_MONTH)
+        ).apply {
+            datePicker.firstDayOfWeek = Calendar.SATURDAY
+        }.show()
+    }
 
     fun clearForm() {
         title = ""
@@ -160,14 +208,17 @@ fun QuickSaleScreen(
         if (parsedPrice > 0.0 || parsedCost > 0.0) {
             performHapticTap(context, hapticsEnabled, heavy = true)
             val net = (parsedPrice - parsedCost) * quantity
+            val customTs = selectedSaleDateMillis?.let { combineDateWithCurrentTime(it) }
             lastRecordedProfit = net
+            lastRecordedTimestamp = customTs ?: System.currentTimeMillis()
             showSuccessToast = true
 
             onRecordSale(
                 if (title.isBlank()) "Quick Item" else title,
                 parsedPrice,
                 parsedCost,
-                quantity
+                quantity,
+                customTs
             )
 
             clearForm()
@@ -176,7 +227,7 @@ fun QuickSaleScreen(
 
     LaunchedEffect(showSuccessToast) {
         if (showSuccessToast) {
-            delay(3200)
+            delay(4000)
             showSuccessToast = false
         }
     }
@@ -208,6 +259,8 @@ fun QuickSaleScreen(
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically()
                 ) {
+                    val recordedTs = lastRecordedTimestamp
+                    val recordedPast = recordedTs != null && !AnalyticsEngine.isToday(recordedTs)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -215,6 +268,11 @@ fun QuickSaleScreen(
                             .clip(RoundedCornerShape(14.dp))
                             .background(ProfitEmeraldBg)
                             .border(1.2.dp, ProfitEmeraldBorder, RoundedCornerShape(14.dp))
+                            .let { mod ->
+                                if (recordedTs != null) {
+                                    mod.clickable { onViewRecordedDay(recordedTs) }
+                                } else mod
+                            }
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Row(
@@ -233,12 +291,26 @@ fun QuickSaleScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Sale Recorded!",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF065F46)
-                                )
+                                Column {
+                                    Text(
+                                        text = if (recordedPast) {
+                                            "Saved to ${sdfToastDate.format(Date(recordedTs!!))}!"
+                                        } else {
+                                            "Sale Recorded!"
+                                        },
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF065F46)
+                                    )
+                                    if (recordedPast) {
+                                        Text(
+                                            text = "Tap to view this day's sales →",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = ProfitEmerald
+                                        )
+                                    }
+                                }
                             }
                             Text(
                                 text = formatMoney(lastRecordedProfit, currencySymbol, showPlus = true),
@@ -361,7 +433,132 @@ fun QuickSaleScreen(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(14.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            // Sale Date Row: Today / Yesterday / Pick Any Past Date (e.g. 12-11-2026)
+                            val isYesterdaySelected = selectedSaleDateMillis != null && AnalyticsEngine.isYesterday(selectedSaleDateMillis!!)
+                            val isTodaySelected = !isBackdated
+                            val isCustomPastSelected = isBackdated && !isYesterdaySelected
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CalendarToday,
+                                    contentDescription = null,
+                                    tint = if (isBackdated) RevenueSapphire else TextMuted,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "Date:",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextSecondary
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isTodaySelected) BrandDark else SurfaceSubtle)
+                                        .border(1.dp, if (isTodaySelected) BrandDark else BorderHairline, RoundedCornerShape(10.dp))
+                                        .bounceClick {
+                                            performHapticTap(context, hapticsEnabled)
+                                            selectedSaleDateMillis = null
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        .testTag("sale_date_today_chip")
+                                ) {
+                                    Text(
+                                        text = "Today",
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isTodaySelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isTodaySelected) SurfaceWhite else TextPrimary
+                                    )
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isYesterdaySelected) RevenueSapphire else SurfaceSubtle)
+                                        .border(1.dp, if (isYesterdaySelected) RevenueSapphire else BorderHairline, RoundedCornerShape(10.dp))
+                                        .bounceClick {
+                                            performHapticTap(context, hapticsEnabled)
+                                            val y = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }.timeInMillis
+                                            selectedSaleDateMillis = y
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        .testTag("sale_date_yesterday_chip")
+                                ) {
+                                    Text(
+                                        text = "Yesterday",
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isYesterdaySelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isYesterdaySelected) SurfaceWhite else TextPrimary
+                                    )
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isCustomPastSelected) RevenueSapphire else RevenueSapphireBg)
+                                        .border(1.dp, if (isCustomPastSelected) RevenueSapphire else RevenueSapphireBorder, RoundedCornerShape(10.dp))
+                                        .bounceClick {
+                                            performHapticTap(context, hapticsEnabled)
+                                            openSaleDatePicker()
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        .testTag("sale_date_pick_chip")
+                                ) {
+                                    Text(
+                                        text = if (isCustomPastSelected) {
+                                            sdfToastDate.format(Date(selectedSaleDateMillis!!))
+                                        } else {
+                                            "Pick Date"
+                                        },
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isCustomPastSelected) SurfaceWhite else RevenueSapphire
+                                    )
+                                }
+                            }
+
+                            AnimatedVisibility(
+                                visible = isBackdated,
+                                enter = fadeIn() + expandVertically(),
+                                exit = fadeOut() + shrinkVertically()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 8.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(RevenueSapphireBg)
+                                        .border(1.dp, RevenueSapphireBorder, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Adding sale to ${selectedSaleDateMillis?.let { sdfShortDate.format(Date(it)) } ?: ""}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = RevenueSapphire
+                                    )
+                                    Text(
+                                        text = "Use Today",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = BrandDark,
+                                        modifier = Modifier.clickable { selectedSaleDateMillis = null }
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
 
                             OutlinedTextField(
                                 value = title,
@@ -630,7 +827,11 @@ fun QuickSaleScreen(
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "Record Sale",
+                                            text = if (isBackdated && selectedSaleDateMillis != null) {
+                                                "Record (${SimpleDateFormat("dd MMM", Locale.US).format(Date(selectedSaleDateMillis!!))})"
+                                            } else {
+                                                "Record Sale"
+                                            },
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Bold
                                         )

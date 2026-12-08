@@ -138,6 +138,8 @@ class MainActivity : ComponentActivity() {
                 val sortOrder by viewModel.sortOrder.collectAsStateWithLifecycle()
                 val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
                 val selectedAnchorMillis by viewModel.selectedAnchorMillis.collectAsStateWithLifecycle()
+                val customRangeStartMillis by viewModel.customRangeStartMillis.collectAsStateWithLifecycle()
+                val customRangeEndMillis by viewModel.customRangeEndMillis.collectAsStateWithLifecycle()
                 val periodLabel by viewModel.periodDisplayLabel.collectAsStateWithLifecycle()
                 val analyticsReport by viewModel.currentAnalyticsReport.collectAsStateWithLifecycle()
                 val allTimeWeeklyTotals by viewModel.allTimeWeeklyTotals.collectAsStateWithLifecycle()
@@ -265,12 +267,22 @@ class MainActivity : ComponentActivity() {
                                                     storeName = storeName,
                                                     dailyTargetProfit = dailyTargetProfit,
                                                     hapticsEnabled = isHapticsEnabled,
-                                                    onRecordSale = { title, price, cost, quantity ->
-                                                        viewModel.recordSale(title, price, cost, quantity)
+                                                    onRecordSale = { title, price, cost, quantity, customTimestamp ->
+                                                        viewModel.recordSale(
+                                                            title = title,
+                                                            price = price,
+                                                            cost = cost,
+                                                            quantity = quantity,
+                                                            customTimestamp = customTimestamp
+                                                        )
                                                     },
                                                     onDuplicateSale = { viewModel.duplicateSale(it) },
                                                     onDeleteSale = { viewModel.deleteSale(it) },
                                                     onNavigateToLog = { currentTab = AppTab.SALES_LOG },
+                                                    onViewRecordedDay = { dayMillis ->
+                                                        viewModel.selectSpecificDay(dayMillis)
+                                                        currentTab = AppTab.SALES_LOG
+                                                    },
                                                     onOpenWeekAnalytics = {
                                                         viewModel.setTimeFilter(TimeFilter.THIS_WEEK)
                                                         currentTab = AppTab.ANALYTICS
@@ -290,6 +302,8 @@ class MainActivity : ComponentActivity() {
                                                     sortOrder = sortOrder,
                                                     searchQuery = searchQuery,
                                                     selectedAnchorMillis = selectedAnchorMillis,
+                                                    customRangeStartMillis = customRangeStartMillis,
+                                                    customRangeEndMillis = customRangeEndMillis,
                                                     periodLabel = periodLabel,
                                                     currencySymbol = currencySymbol,
                                                     hapticsEnabled = isHapticsEnabled,
@@ -300,6 +314,7 @@ class MainActivity : ComponentActivity() {
                                                     onSelectSpecificDay = { viewModel.selectSpecificDay(it) },
                                                     onSelectSpecificWeek = { viewModel.selectSpecificWeek(it) },
                                                     onSelectSpecificMonth = { y, m -> viewModel.selectSpecificMonth(y, m) },
+                                                    onSelectCustomRange = { s, e -> viewModel.selectCustomRange(s, e) },
                                                     onStepPeriod = { viewModel.stepPeriod(it) },
                                                     onDuplicateSale = { viewModel.duplicateSale(it) },
                                                     onUpdateSale = { viewModel.updateSale(it) },
@@ -314,6 +329,8 @@ class MainActivity : ComponentActivity() {
                                                     allTimeMonthlyTotals = allTimeMonthlyTotals,
                                                     timeFilter = timeFilter,
                                                     selectedAnchorMillis = selectedAnchorMillis,
+                                                    customRangeStartMillis = customRangeStartMillis,
+                                                    customRangeEndMillis = customRangeEndMillis,
                                                     periodLabel = periodLabel,
                                                     currencySymbol = currencySymbol,
                                                     dailyTargetProfit = dailyTargetProfit,
@@ -322,6 +339,7 @@ class MainActivity : ComponentActivity() {
                                                     onSelectSpecificDay = { viewModel.selectSpecificDay(it) },
                                                     onSelectSpecificWeek = { viewModel.selectSpecificWeek(it) },
                                                     onSelectSpecificMonth = { y, m -> viewModel.selectSpecificMonth(y, m) },
+                                                    onSelectCustomRange = { s, e -> viewModel.selectCustomRange(s, e) },
                                                     onStepPeriod = { viewModel.stepPeriod(it) }
                                                 )
                                             }

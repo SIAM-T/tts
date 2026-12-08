@@ -86,6 +86,8 @@ fun AnalyticsScreen(
     allTimeMonthlyTotals: List<MonthlySummary>,
     timeFilter: TimeFilter,
     selectedAnchorMillis: Long,
+    customRangeStartMillis: Long,
+    customRangeEndMillis: Long,
     periodLabel: String,
     currencySymbol: String,
     dailyTargetProfit: Double = 100.0,
@@ -94,6 +96,7 @@ fun AnalyticsScreen(
     onSelectSpecificDay: (Long) -> Unit,
     onSelectSpecificWeek: (Long) -> Unit,
     onSelectSpecificMonth: (year: Int, month: Int) -> Unit,
+    onSelectCustomRange: (startMillis: Long, endMillis: Long) -> Unit,
     onStepPeriod: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -111,16 +114,19 @@ fun AnalyticsScreen(
                 .padding(horizontal = if (isWide) 20.dp else 16.dp, vertical = 12.dp)
         ) {
             Column(modifier = Modifier.widthIn(max = 1100.dp).fillMaxWidth()) {
-                // 1. Unified Day / Week / Month Period Selector & Stepper
+                // 1. Unified Day / Week / Month / Range Period Selector & Stepper
                 PeriodFilterBar(
                     timeFilter = timeFilter,
                     selectedAnchorMillis = selectedAnchorMillis,
+                    customRangeStartMillis = customRangeStartMillis,
+                    customRangeEndMillis = customRangeEndMillis,
                     periodLabel = periodLabel,
                     hapticsEnabled = hapticsEnabled,
                     onTimeFilterChange = onTimeFilterChange,
                     onSelectSpecificDay = onSelectSpecificDay,
                     onSelectSpecificWeek = onSelectSpecificWeek,
                     onSelectSpecificMonth = onSelectSpecificMonth,
+                    onSelectCustomRange = onSelectCustomRange,
                     onStepPeriod = onStepPeriod,
                     modifier = Modifier.testTag("analytics_period_bar")
                 )

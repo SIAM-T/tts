@@ -185,7 +185,7 @@ object AnalyticsEngine {
             )
         }.sortedBy { it.dateTimestamp }
 
-        // Weekly breakdown (Monday -> Sunday)
+        // Weekly breakdown (Saturday -> Friday)
         val weekGrouped = sales.groupBy { s -> startOfWeek(s.timestamp) }
         val weeklyBreakdown = weekGrouped.map { (weekStart, weekSales) ->
             val weekEnd = endOfWeek(weekStart)
@@ -321,9 +321,12 @@ object AnalyticsEngine {
         }.timeInMillis
     }
 
+    /**
+     * Weeks run Saturday (00:00:00.000) through Friday (23:59:59.999).
+     */
     fun startOfWeek(timestamp: Long): Long {
         val cal = Calendar.getInstance().apply {
-            firstDayOfWeek = Calendar.MONDAY
+            firstDayOfWeek = Calendar.SATURDAY
             timeInMillis = timestamp
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
@@ -331,13 +334,14 @@ object AnalyticsEngine {
             set(Calendar.MILLISECOND, 0)
         }
         val dow = cal.get(Calendar.DAY_OF_WEEK)
-        val daysFromMonday = (dow - Calendar.MONDAY + 7) % 7
-        cal.add(Calendar.DAY_OF_YEAR, -daysFromMonday)
+        val daysFromSaturday = (dow - Calendar.SATURDAY + 7) % 7
+        cal.add(Calendar.DAY_OF_YEAR, -daysFromSaturday)
         return cal.timeInMillis
     }
 
     fun endOfWeek(weekStartMillis: Long): Long {
         return Calendar.getInstance().apply {
+            firstDayOfWeek = Calendar.SATURDAY
             timeInMillis = startOfWeek(weekStartMillis)
             add(Calendar.DAY_OF_YEAR, 6)
             set(Calendar.HOUR_OF_DAY, 23)
@@ -347,6 +351,9 @@ object AnalyticsEngine {
         }.timeInMillis
     }
 
+    /**
+     * Months strictly start on the 1st day of the month (00:00:00.000).
+     */
     fun startOfMonth(year: Int, month: Int): Long {
         return Calendar.getInstance().apply {
             set(Calendar.YEAR, year)
@@ -363,6 +370,7 @@ object AnalyticsEngine {
         return Calendar.getInstance().apply {
             set(Calendar.YEAR, year)
             set(Calendar.MONTH, month)
+            set(Calendar.DAY_OF_MONTH, 1)
             set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
             set(Calendar.HOUR_OF_DAY, 23)
             set(Calendar.MINUTE, 59)
@@ -388,6 +396,10 @@ object AnalyticsEngine {
         }
     }
 
+    fun formatMonthRangeLabel(year: Int, month: Int): String {
+        return formatWeekRangeShort(startOfMonth(year, month), endOfMonth(year, month))
+    }
+
     fun isSameDay(timestamp: Long, anchorMillis: Long): Boolean {
         val a = Calendar.getInstance().apply { timeInMillis = anchorMillis }
         val t = Calendar.getInstance().apply { timeInMillis = timestamp }
@@ -402,8 +414,13 @@ object AnalyticsEngine {
     }
 
     fun isSameMonth(timestamp: Long, year: Int, month: Int): Boolean {
-        val t = Calendar.getInstance().apply { timeInMillis = timestamp }
-        return t.get(Calendar.YEAR) == year && t.get(Calendar.MONTH) == month
+        return timestamp in startOfMonth(year, month)..endOfMonth(year, month)
+    }
+
+    fun isInRange(timestamp: Long, startMillis: Long, endMillis: Long): Boolean {
+        val low = startOfDay(minOf(startMillis, endMillis))
+        val high = endOfDay(maxOf(startMillis, endMillis))
+        return timestamp in low..high
     }
 
     fun isToday(timestamp: Long): Boolean {
